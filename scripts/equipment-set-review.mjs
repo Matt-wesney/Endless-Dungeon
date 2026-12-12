@@ -80,6 +80,7 @@ try {
   assert.match(await bonus().textContent(), /2\/3 equipped/);
   assert.match(await bonus().locator('[data-set-nova]').textContent(), /6\.8s → 5\.1s/);
   await equip('vigil-sabatons');
+  await wait(() => { const w = window.__ENDLESS_DUNGEON__.snapshot().wornWearables; return w?.helmet === 'vigil-helm' && w?.armor === 'vigil-aegis' && w?.boots === 'vigil-sabatons'; });
   assert.match(await bonus().textContent(), /3\/3 equipped/);
   assert.equal(await bonus().locator('.ed-set-active').count(), 2);
   assert.equal((await saved()).player.equipment.boots, fixture.boots.id);
@@ -104,6 +105,7 @@ try {
   await bonus().locator('[data-set-nova]').scrollIntoViewIfNeeded();
   await capture('set-replacement-preview');
   await equip('archive-visor');
+  await wait(() => window.__ENDLESS_DUNGEON__.snapshot().wornWearables?.helmet === 'archive-visor');
   assert.equal((await saved()).player.equipment.helmet, 'set-review-archive-visor');
   await select('vigil-aegis');
   assert.equal(await bonus().locator('.ed-set-active').count(), 1);
@@ -121,6 +123,11 @@ try {
   await assertFullyVisible(nova.locator('.ed-skill-tooltip'), 'Nova tooltip');
   assert.match(await nova.locator('[data-skill-details]').textContent(), /5\.1s COOLDOWN/);
   await capture('active-set-nova-hud');
+  // Capturing a software-rendered frame may outlast the original cooldown.
+  // Cast again from ready and immediately open the pack to freeze recovery.
+  await wait(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.nova <= 0 && window.__ENDLESS_DUNGEON__.snapshot().player.mana >= 28);
+  await page.keyboard.press('KeyQ');
+  await wait(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.nova > 0);
   await openPack();
   await dialog().locator('[data-action="filter"][data-id="wearable"]').click();
   await select('archive-visor');
@@ -138,6 +145,7 @@ try {
   assert.ok(reforged.player.gold < goldBefore);
   assert.equal(await action('reforge').count(), 0);
   await capture('reforged-set-piece');
+  await record('live worn identity, cooldown commitment and in-place reforging are verified');
   await page.keyboard.press('Escape');
   await record('replacing a piece previews and removes the full-set effect; Q uses the reduced actual cooldown');
   await navigateDocument(page); await waitForGameReady(page);
@@ -149,6 +157,8 @@ try {
   assert.match(await bonus().textContent(), /3\/3 equipped/);
   assert.equal(await bonus().locator('.ed-set-active').count(), 2);
   assert.equal((await saved()).player.equipment.relic, fixture.flask);
+  assert.deepEqual((await saved()).player.inventory.find(item => item.id === afterHelm.id), afterHelm);
+  await wait(() => window.__ENDLESS_DUNGEON__.snapshot().wornWearables?.helmet === 'vigil-helm');
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.warnings, []);
   await record('reload restores all three equipped set identities and preserves independent relic; no console errors');

@@ -275,7 +275,7 @@ async function boot(): Promise<void> {
   // Read-only diagnostics support browser smoke checks without shipping a mutation/cheat API.
   Object.defineProperty(window, '__ENDLESS_DUNGEON__', {
     value: Object.freeze({
-      snapshot: () => ({ phase: engine.state.phase, chapter: engine.state.chapter, time: engine.state.time, player: { x: engine.state.player.x, z: engine.state.player.z, hp: engine.state.player.hp, mana: engine.state.player.mana, level: engine.state.player.level, cooldowns: { ...engine.state.player.cooldowns } }, enemies: engine.state.enemies.length, seals: engine.state.objective.seals, frames: frameCount, render: renderer.getStats(), atmosphere: renderer.getAtmosphereStats() }),
+      snapshot: () => ({ phase: engine.state.phase, chapter: engine.state.chapter, time: engine.state.time, player: { x: engine.state.player.x, z: engine.state.player.z, hp: engine.state.player.hp, mana: engine.state.player.mana, level: engine.state.player.level, cooldowns: { ...engine.state.player.cooldowns } }, enemies: engine.state.enemies.length, seals: engine.state.objective.seals, frames: frameCount, render: renderer.getStats(), wornWearables: renderer.getWornWearables(), atmosphere: renderer.getAtmosphereStats() }),
       project: (x: number, z: number, y = 0) => renderer.project(x, z, y),
     }), configurable: true,
   });

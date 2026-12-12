@@ -5,6 +5,7 @@ import { distance } from '../src/core/math';
 import { hasLineOfSight } from '../src/core/navigation';
 import { CHAPTERS, TALENTS } from '../src/game/content';
 import { GameEngine } from '../src/game/engine';
+import { equipmentSet, equippedSetPieces, EQUIPMENT_SETS } from '../src/game/equipment-sets';
 import { EMPTY_INPUT, type InputFrame, type Item, type Shrine } from '../src/game/types';
 
 interface CampaignSnapshot { chapter: number; title: string; save: string }
@@ -29,10 +30,10 @@ function itemScore(item: Item | null): number {
  * To export the same journey for browser review, run from the repository root:
  * ED_EXPORT_CAMPAIGN_FIXTURES=1 node --import tsx --test tests/simulation-campaign.test.ts
  */
-test('an ordinary-action agent completes and saves the full seven-chapter campaign', { timeout: 60_000 }, context => {
-  // Keep the canonical route stable while allowing QA to replay different loot
-  // and encounter seeds without editing the test or weakening its assertions.
-  const seed = Number(process.env.ED_CAMPAIGN_SEED ?? 84021);
+const campaignSeeds = process.env.ED_CAMPAIGN_SEED !== undefined || process.env.ED_EXPORT_CAMPAIGN_FIXTURES === '1'
+  ? [Number(process.env.ED_CAMPAIGN_SEED ?? 84021)] : [84021, 1937, 20261208];
+for (const seed of campaignSeeds) test(`an ordinary-action agent completes and saves the full seven-chapter campaign (seed ${seed})`, { timeout: 60_000 }, context => {
+  const preferSet = seed !== 84021;
   assert.ok(Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff, 'Campaign seed must be a uint32');
   const game = new GameEngine(seed);
   game.startNew();
@@ -44,10 +45,15 @@ test('an ordinary-action agent completes and saves the full seven-chapter campai
   let chapterDeaths = 0;
   let combatTargetId: number | null = null;
   const chapters: { chapter: number; seconds: number; deaths: number; level: number }[] = [];
+  const acquisition: Record<string, number> = {};
+  let firstFullSet: number | null = null, finalBellCasts = 0, peakPack = 0, salvages = 0;
 
   for (let frame = 0; frame < 1200 * 60; frame++) {
     const state = game.state;
     const player = state.player;
+    peakPack = Math.max(peakPack, player.inventory.length);
+    for (const item of player.inventory) if (equipmentSet(item)) acquisition[item.wearableId!] ??= state.chapter + 1;
+    if (equippedSetPieces(player.equipment, EQUIPMENT_SETS[0]!).length === 3) firstFullSet ??= state.chapter + 1;
     if (fixtures) {
       if (state.phase === 'playing' && !fixtures.chapters.some(snapshot => snapshot.chapter === state.chapter + 1)) {
         fixtures.chapters.push({ chapter: state.chapter + 1, title: CHAPTERS[state.chapter]!.title, save: game.serialize() });
@@ -78,10 +84,12 @@ test('an ordinary-action agent completes and saves the full seven-chapter campai
       nextManagement = state.time + 1;
       for (const slot of ['weapon', 'helmet', 'armor', 'boots', 'relic'] as const) {
         const choices = player.inventory.filter(item => item.slot === slot).sort((a, b) => itemScore(b) - itemScore(a));
-        if (choices[0] && itemScore(choices[0]) > itemScore(player.equipment[slot])) game.equipItem(choices[0].id);
+        const setPiece = preferSet && choices.find(item => equipmentSet(item));
+        if (setPiece) { if (player.equipment[slot]?.id !== setPiece.id) game.equipItem(setPiece.id); }
+        else if (choices[0] && itemScore(choices[0]) > itemScore(player.equipment[slot])) game.equipItem(choices[0].id);
       }
       for (const item of [...player.inventory]) {
-        if (player.inventory.length > 28 && !Object.values(player.equipment).some(equipped => equipped?.id === item.id)) game.salvageItem(item.id);
+        if (player.inventory.length > 28 && !Object.values(player.equipment).some(equipped => equipped?.id === item.id) && game.salvageItem(item.id)) salvages++;
       }
       const priorities = ['tempered-edge', 'iron-vow', 'conflagration', 'rekindling', 'executioner', 'mercy', 'afterimage', 'deep-coal', 'light-step'];
       while (player.talentPoints > 0) {
@@ -144,6 +152,7 @@ test('an ordinary-action agent completes and saves the full seven-chapter campai
     }
     game.tick(1 / 60, input);
     const events = game.drainEvents();
+    finalBellCasts += events.filter(event => event.type === 'cast' && event.kind === 'nova' && event.itemSet === 'last-vigil').length;
     if (fixtures) for (const event of events) {
       if (event.type === 'relic' && event.kind) fixtures.relicProcs[event.kind] = (fixtures.relicProcs[event.kind] ?? 0) + 1;
     }
@@ -162,6 +171,11 @@ test('an ordinary-action agent completes and saves the full seven-chapter campai
   assert.equal(restored.loadSave(game.serialize()), true);
   assert.equal(restored.state.phase, 'victory');
   context.diagnostic(`Ordinary-action campaign trace (seed ${seed}): ${JSON.stringify(chapters)}`);
+  context.diagnostic(`Set progression (seed ${seed}): ${JSON.stringify({ acquisition, firstFullSet, finalBellCasts, peakPack, salvages })}`);
+  if (preferSet) {
+    assert.equal(Object.keys(acquisition).length, 3, 'collect all set pieces during ordinary progression');
+    assert.ok(firstFullSet !== null && finalBellCasts > 0, 'use The Final Bell in actual combat');
+  }
 
   // Export is opt-in, observes the successful regression, and never alters its inputs or state.
   if (fixtures) {

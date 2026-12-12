@@ -183,3 +183,5 @@ After deployment, a separate read-only job receives the exact URL returned by Pa
 The workflow's official actions are pinned to full commit SHAs verified against their upstream tag references when introduced. Updating dependencies or action pins is a deliberate change requiring the same checks as other build work.
 
 Automated results prove the specific tested properties. They do not establish enjoyable combat, a balanced full campaign, accessibility completeness, hardware performance, or AAA visual fidelity. Review those against [QUALITY_BAR.md](QUALITY_BAR.md) and record the environment and limitations.
+
+Wearable presentation keeps the original actor skeleton and one skinned surface draw. A hero owns at most one fitted variant at a time, rebuilt only when an equipped wearable identity changes and disposed on replacement or actor teardown. Reforging stats, unrelated gear, and paused frames do not allocate new hero geometry. The drop/portrait factory remains separately bounded to its catalog identities.

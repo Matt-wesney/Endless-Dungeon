@@ -1,6 +1,6 @@
 import { Bone, Box3, Group, MeshStandardMaterial, Skeleton, SkinnedMesh, Sphere, Vector3 } from 'three';
 import type { Actor, Enemy, Player, SkillId } from '../game/types';
-import { JOINT, sculptRig, type ActorKind, type SculptedRig } from './actor-sculpt';
+import { JOINT, sculptRig, type ActorKind, type SculptedRig, type WornWearables } from './actor-sculpt';
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, min = 0, max = 1): number => Math.max(min, Math.min(max, v));
@@ -17,6 +17,9 @@ export class ActorVisual {
   readonly body = new Group();
   private readonly mesh: SkinnedMesh;
   private readonly bones: Bone[];
+  private worn: WornWearables = { helmet: undefined, armor: undefined, boots: undefined };
+  private wearableRig: SculptedRig | null = null;
+  get wornWearables(): WornWearables { return { ...this.worn }; }
   private lastX = 0;
   private lastZ = 0;
   private gait = 0;
@@ -66,6 +69,7 @@ export class ActorVisual {
     this.locomotion += (desired - this.locomotion) * (1 - Math.exp(-delta * 13));
     this.gait += travel * TAU / (2.65 * p.scale);
     const player = this.kind === 'player' ? actor as Player & { lastAction?: SkillId } : null;
+    if (player) this.syncWearables(player);
     const enemy = this.kind !== 'player' ? actor as Enemy : null;
     const windup = enemy?.windup ?? 0;
     if (windup > this.previousWindup + 0.04) this.windupDuration = windup;
@@ -114,6 +118,23 @@ export class ActorVisual {
       this.bones[JOINT.kneeL].rotation.x += fall * 0.7; this.bones[JOINT.kneeR].rotation.x += fall * 0.45;
       this.bones[JOINT.shoulderR].rotation.z -= fall * 0.45; this.bones[JOINT.head].rotation.y += fall * 0.2;
     } else this.deathTime = 0;
+  }
+
+  /** Only one fitted hero geometry is owned at a time. Reforging or unrelated
+   * changes do not rebuild it; the existing skeleton and animation remain intact. */
+  private syncWearables(player: Player): void {
+    const helmet = player.equipment.helmet?.wearableId;
+    const armor = player.equipment.armor?.wearableId;
+    const boots = player.equipment.boots?.wearableId;
+    if (helmet === this.worn.helmet && armor === this.worn.armor && boots === this.worn.boots) return;
+    const next = { helmet, armor, boots };
+    const replacement = helmet || armor || boots ? sculptRig('player', next) : null;
+    const previous = this.wearableRig;
+    this.mesh.geometry = replacement?.geometry ?? this.rig.geometry;
+    this.wearableRig = replacement;
+    this.worn = next;
+    this.group.userData.sculptTriangles = (replacement ?? this.rig).triangles;
+    previous?.geometry.dispose();
   }
 
   private poseLocomotion(forward: number, lateral: number, time: number, motion: boolean): void {
@@ -236,7 +257,8 @@ export class ActorVisual {
 
   dispose(): void {
     if (this.disposed) return;
-    this.disposed = true; this.mesh.skeleton.dispose(); this.group.clear();
+    this.disposed = true; this.wearableRig?.geometry.dispose(); this.wearableRig = null;
+    this.mesh.skeleton.dispose(); this.group.clear();
   }
 }
 

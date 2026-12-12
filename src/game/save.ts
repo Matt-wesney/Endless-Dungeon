@@ -45,7 +45,7 @@ const position = (value: unknown): value is Vec2 => isRecord(value) && number(va
 const slots = ITEM_SLOTS;
 const statLimits: Record<keyof ItemStats, number> = { damage: 500, maxHp: 1000, armor: 200, critChance: 0.5, manaRegen: 30, moveSpeed: 0.5 };
 
-function validItem(value: unknown, chapter: number): value is Item {
+function validItem(value: unknown, chapter: number, playerLevel: number): value is Item {
   if (!isRecord(value) || !text(value.id, 100) || !text(value.name, 160) || !text(value.description, 1000)) return false;
   if (!member(value.slot, slots) || !member(value.rarity, ['common', 'magic', 'rare', 'legendary']) || !number(value.level, 1, 30, true) || !isRecord(value.stats)) return false;
   if (value.locked !== undefined && typeof value.locked !== 'boolean') return false;
@@ -55,7 +55,7 @@ function validItem(value: unknown, chapter: number): value is Item {
   }
   if (value.wearableId !== undefined) {
     const definition = wearableDefinition(value.wearableId);
-    if (!definition || definition.chapter > chapter || definition.slot !== value.slot || value.assetId !== undefined || value.power !== undefined) return false;
+    if (!definition || definition.chapter > chapter || value.level > playerLevel || definition.slot !== value.slot || value.assetId !== undefined || value.power !== undefined) return false;
     const set = equipmentSet({ wearableId: definition.id, slot: definition.slot });
     if (value.rarity !== (set ? 'rare' : 'magic')) return false;
   } else if (value.slot === 'helmet' || value.slot === 'boots') return false;
@@ -84,7 +84,8 @@ export function decodeSave(serialized: string): SavePayload | null {
   if (!isRecord(value.player)) return null;
   const player = value.player;
   if (!number(player.level, 1, 30, true) || !number(player.xp, 0, 100_000) || !number(player.gold, 0, 10_000_000, true) || !number(player.potions, 0, 4, true) || !number(player.talentPoints, 0, 29, true)) return null;
-  if (!Array.isArray(player.inventory) || player.inventory.length > 36 || !player.inventory.every(item => validItem(item, chapter))) return null;
+  const playerLevel = player.level;
+  if (!Array.isArray(player.inventory) || player.inventory.length > 36 || !player.inventory.every(item => validItem(item, chapter, playerLevel))) return null;
   const inventory: Item[] = player.inventory;
   const itemIds = new Set(inventory.map(item => item.id));
   if (itemIds.size !== inventory.length || !isRecord(player.equipment) || !isRecord(player.talents)) return null;
@@ -130,7 +131,7 @@ export function decodeSave(serialized: string): SavePayload | null {
   let groundItems = 0; let groundGold = 0; let groundFlasks = 0;
   for (const drop of value.loot) {
     if (!isRecord(drop) || !position(drop) || !number(drop.id, 1, value.nextId - 1, true) || ids.has(drop.id) || !number(drop.amount, 1, 10_000_000, true)) return null;
-    if (!member(drop.kind, ['item', 'gold', 'flask']) || (drop.kind === 'item' && !validItem(drop.item, chapter))) return null;
+    if (!member(drop.kind, ['item', 'gold', 'flask']) || (drop.kind === 'item' && !validItem(drop.item, chapter, playerLevel))) return null;
     if (drop.kind !== 'item' && drop.item !== undefined) return null;
     if (drop.kind === 'item') {
       const item = drop.item as Item;

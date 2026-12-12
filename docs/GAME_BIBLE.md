@@ -142,7 +142,7 @@ Damage, health, experience, rewards, and affixes must be data-driven. No item ma
 
 ### Collectible wearable sets
 
-The first wearable expansion introduces helmet and boots alongside chest armor, preserving independent weapon and relic choices. The Last Vigil is a three-piece armor set with a two-piece armor bonus and a complete-set Cinder Nova cooldown modifier. See [the wearable catalog and rules](EQUIPMENT_SETS.md). The first pass uses original interface icons and existing world loot markers; authored worn meshes and human balance review remain separate gates.
+The first wearable expansion introduces helmet and boots alongside chest armor, preserving independent weapon and relic choices. The Last Vigil is a three-piece armor set with a two-piece armor bonus and a complete-set Cinder Nova cooldown modifier. See [the wearable catalog and rules](EQUIPMENT_SETS.md). The wearable pass uses individually authored voxel portraits, ground sculptures and fitted character gear; the full-set Nova has a distinct bell cue and verdigris accent. Human visual and balance review remain separate gates.
 
 ### Legendary flask collection
 

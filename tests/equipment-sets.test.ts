@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Random } from '../src/core/math';
 import { GameEngine } from '../src/game/engine';
+import { getInteraction } from '../src/game/interaction';
 import { activeSetBonuses, equipmentSet, equippedSetPieces, EQUIPMENT_SETS, makeWearable, missingSetPieces, rollWearableReward, setReforge, wearableDefinition, WEARABLES } from '../src/game/equipment-sets';
 import { createPlayer, deriveStats, skillCooldown } from '../src/game/progression';
 import { decodeSave, type SavePayload } from '../src/game/save';
@@ -352,6 +353,7 @@ test('wearable saves accept legitimate historical stats but reject forged attrib
   assert.ok(decodeSave(JSON.stringify(raw)));
   for (const mutate of [
     (item: typeof early) => { item.stats.damage = 500; },
+    (item: typeof early) => { Object.assign(item, makeWearable(wearableDefinition('vigil-helm')!, 0, 30, item.id)); },
     (item: typeof early) => { item.stats.armor = 200; },
     (item: typeof early) => { delete item.stats.maxHp; },
     (item: typeof early) => { item.stats.maxHp = makeWearable(wearableDefinition('vigil-helm')!, 6, 2, 'future').stats.maxHp; },
@@ -364,4 +366,25 @@ test('wearable saves accept legitimate historical stats but reject forged attrib
   boots.stats.manaRegen = 10;
   forgedGround.loot.push({ id: forgedGround.nextId++, kind: 'item', x: p.x, z: p.z, amount: 1, item: boots });
   assert.equal(decodeSave(JSON.stringify(forgedGround)), null);
+});
+
+test('the final gate warns about unclaimed set gear before completing the journey', () => {
+  const game = freshAt(6);
+  const save: SavePayload = JSON.parse(game.serialize());
+  save.activatedShrines = game.state.world.shrines.map(shrine => shrine.id);
+  save.checkpoint = { x: game.state.world.shrines[0]!.x, z: game.state.world.shrines[0]!.z };
+  save.bossAwake = true; save.bossDefeated = true;
+  const helm = piece('vigil-helm', 0);
+  save.loot.push({ id: save.nextId++, kind: 'item', ...save.checkpoint, amount: 1, item: helm });
+  assert.ok(game.loadSave(JSON.stringify(save)));
+  const p = game.state.player, exit = game.state.world.exit;
+  p.x = exit.x; p.z = exit.z;
+  const prompt = getInteraction(game.state);
+  assert.equal(prompt?.kind, 'exit');
+  assert.equal(prompt?.canUse, true);
+  assert.match(prompt?.reason ?? '', /Unclaimed set equipment will be left behind/);
+  game.tick(1/60, { ...EMPTY_INPUT, interact: true });
+  assert.equal(game.state.phase, 'victory');
+  assert.ok(!p.inventory.some(item => item.id === helm.id));
+  assert.ok(new GameEngine(1).loadSave(game.serialize()));
 });

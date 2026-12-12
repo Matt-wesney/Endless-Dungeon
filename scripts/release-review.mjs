@@ -160,6 +160,32 @@ try {
   assert.deepEqual(migrated.player.inventory, JSON.parse(legacy).player.inventory);
   record('explicit replacement imports and migrates a real version 1 progression fixture');
 
+  // Simulate a returning player whose original v1 checkpoint is already in this
+  // browser. Close the running page before writing the test storage state so
+  // its pagehide handler cannot replace the legacy fixture.
+  const rollbackContext = await makeContext();
+  await rollbackContext.addInitScript(({ key, legacy }) => {
+    if (!sessionStorage.getItem('seeded-legacy')) { localStorage.setItem(key, legacy); sessionStorage.setItem('seeded-legacy', '1'); }
+  }, { key: saveKey, legacy });
+  const destinationPage = page;
+  await open(rollbackContext, base);
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => JSON.parse(localStorage.getItem('endless-dungeon:checkpoint:v1')).version === 3);
+  const preserved = await page.evaluate(() => localStorage.getItem('endless-dungeon:checkpoint:pre-v3'));
+  assert.equal(preserved, legacy);
+  await page.keyboard.press('Escape'); await saveFiles();
+  const originalDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download original checkpoint', exact: true }).click();
+  const originalFile = await originalDownload;
+  assert.equal(originalFile.suggestedFilename(), 'hollow-crown-pre-v3-backup.json');
+  const backupPath = new URL('checkpoint-pre-v3-backup.json', evidence).pathname;
+  await originalFile.saveAs(backupPath);
+  assert.equal(await readFile(backupPath, 'utf8'), legacy);
+  assert.equal(JSON.parse(await stored()).version, 3);
+  record('Continue migrates stored v1 once and exports the unchanged compatible rollback backup');
+  await rollbackContext.close();
+  page = destinationPage;
+
   await page.keyboard.press('Escape');
   await page.locator('[data-action="settings"]').filter({ visible: true }).click();
   const frozen = (await snapshot()).time;
