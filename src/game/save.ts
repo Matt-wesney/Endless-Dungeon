@@ -2,7 +2,7 @@ import { MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, M
 import type { DiscoveryProgress, EnemyKind, GameState, Item, ItemSlot, ItemStats, LootDrop, RunStats, Vec2 } from './types';
 import { createWorld } from './world';
 import { starterDefinition } from './starter-items';
-import { equipmentSet, wearableDefinition } from './equipment-sets';
+import { equipmentSet, validWearableStats, wearableDefinition } from './equipment-sets';
 import { ITEM_SLOTS } from './types';
 import { getLegendaryPotion } from './legendary-potions';
 
@@ -64,6 +64,7 @@ function validItem(value: unknown, chapter: number): value is Item {
   for (const [key, stat] of Object.entries(value.stats)) {
     if (!Object.hasOwn(statLimits, key) || !number(stat, 0, statLimits[key as keyof ItemStats])) return false;
   }
+  if (value.wearableId !== undefined && !validWearableStats(wearableDefinition(value.wearableId)!, value.stats as ItemStats, chapter, value.level)) return false;
   return Object.keys(value.stats).length > 0;
 }
 

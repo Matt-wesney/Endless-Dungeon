@@ -122,7 +122,7 @@ The full story, combat principles, visual direction, and production scope are in
 
 Progress is stored in this browser's local storage. Saves preserve progression and the latest bound ward, or the chapter arrival before a ward is bound. Returning to a run restores a valid encounter state; it does not recreate the exact instant of every projectile, enemy wound, or attack animation. Collected memories, opened caches, equipment, protected items, and earned relic powers survive this restoration.
 
-Valid v1/v2 checkpoints migrate to v3 on the same storage key. V2 checkpoints receive empty helmet/boots slots where absent; the new format is not readable by older builds. Existing progression and item identities are retained; the old unbound opening checkpoint moves to the Last Hearth, and the optional guardians are introduced once. Unsupported or malformed data is rejected without replacing the active run.
+Valid v1/v2 checkpoints migrate to v3 on the same storage key. V2 checkpoints receive empty helmet/boots slots where absent; the new format is not readable by older builds. The original valid legacy checkpoint is backed up before replacement; Save files can download the unchanged original for recovery. Existing progression and item identities are retained; the old unbound opening checkpoint moves to the Last Hearth, and the optional guardians are introduced once. Unsupported or malformed data is rejected without replacing the active run.
 
 ### Carry a local descent to the online game
 

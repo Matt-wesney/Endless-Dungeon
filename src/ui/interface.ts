@@ -1,7 +1,7 @@
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, ITEM_POWERS, SKILLS, TALENTS } from '../game/content';
 import { getFlaskRefillPrompt, getInteraction } from '../game/interaction';
 import { deriveStats, salvageValue, skillCooldown } from '../game/progression';
-import { equipmentSet, equippedSetPieces, EQUIPMENT_SETS, wearableDefinition } from '../game/equipment-sets';
+import { equipmentSet, equippedSetPieces, EQUIPMENT_SETS, wearableDefinition, setEquipBlockedReason, setReforge } from '../game/equipment-sets';
 import { ITEM_SLOTS } from '../game/types';
 import { equippedPotion, flaskResultText, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_ROLES } from '../game/legendary-potions';
 import type { GameEvent, GameState, Item } from '../game/types';
@@ -39,10 +39,13 @@ export interface UIActions {
   quit(): void;
   equip(id: string): void;
   salvage(id: string): void;
+  reforge(id: string): void;
   toggleItemLock(id: string): void;
   spendTalent(id: string): void;
   refillFlasks(): void;
   exportSave(): CheckpointResult;
+  hasLegacyBackup(): boolean;
+  exportLegacyBackup(): CheckpointResult;
   inspectSave(file: File): Promise<CheckpointInspection>;
   importSave(serialized: string): CheckpointResult;
   settings(value: Settings): void;
@@ -129,6 +132,7 @@ export class GameUI {
   private importLoading = false;
   private importRequest = 0;
   private saveFeedback: CheckpointResult | null = null;
+  private inventoryNotice = '';
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly nodes = new Map<string, HTMLElement>();
   private readonly skillNodes = new Map<string, { slot: HTMLElement; overlay: HTMLElement; seconds: HTMLElement; details: HTMLElement; status: HTMLElement }>();
@@ -368,7 +372,7 @@ export class GameUI {
       this.mapElapsed = 0;
     }
     if (this.panel && ['inventory', 'talents', 'journal'].includes(this.panel)) {
-      const signature = `${this.panel}|${state.chapter}|${player.level}|${player.gold}|${player.potions}|${player.talentPoints}|${player.inventory.map((item) => `${item.id}:${item.locked ? 1 : 0}`).join(',')}|${Object.values(player.equipment).map((item) => item?.id).join(',')}|${JSON.stringify(player.talents)}|${state.discovery.memoryIds.join(',')}|${recoveredCaches}`;
+      const signature = `${this.panel}|${state.chapter}|${player.level}|${player.gold}|${player.potions}|${player.talentPoints}|${player.inventory.map((item) => `${item.id}:${item.level}:${item.locked ? 1 : 0}:${JSON.stringify(item.stats)}`).join(',')}|${Object.values(player.equipment).map((item) => item?.id).join(',')}|${JSON.stringify(player.talents)}|${state.discovery.memoryIds.join(',')}|${recoveredCaches}`;
       if (signature !== this.panelSignature) {
         this.panelSignature = signature;
         this.renderPanel(false);
@@ -395,7 +399,8 @@ export class GameUI {
     this.panelSignature = '';
     this.pendingSalvage = null;
     this.node('dialog-layer').hidden = true;
-    this.root.classList.remove('ed-panel-open');
+    this.root.classList.remove('ed-panel-open', 'ed-inventory-open');
+    this.inventoryNotice = '';
     this.syncInputIsolation();
     this.actions.onPanelChanged?.(null);
     if (resume && this.state?.phase === 'paused') this.actions.resume();
@@ -407,6 +412,12 @@ export class GameUI {
   }
 
   toast(message: string, tone: ToastTone = 'info'): void {
+    if (this.panel === 'inventory') {
+      this.inventoryNotice = message;
+      const notice = this.node('dialog').querySelector<HTMLElement>('.ed-inventory-notice');
+      if (notice) notice.textContent = message;
+      return;
+    }
     const stack = this.node('toasts');
     while (stack.children.length >= 4) stack.firstElementChild?.remove();
     const item = document.createElement('div');
@@ -576,6 +587,8 @@ export class GameUI {
     if (panel === 'journal') this.selectedChapter = this.chronicleProgress.chapter;
     this.node('dialog-layer').hidden = false;
     this.root.classList.add('ed-panel-open');
+    this.root.classList.toggle('ed-inventory-open', panel === 'inventory');
+    if (panel !== 'inventory' || source !== 'inventory') this.inventoryNotice = '';
     this.syncInputIsolation();
     this.actions.onPanelChanged?.(panel);
     this.renderPanel(true);
@@ -632,6 +645,7 @@ export class GameUI {
     const active = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.focusKey : undefined;
     const contentScroll = dialog.querySelector<HTMLElement>('.ed-dialog-content')?.scrollTop ?? 0;
     const scroll = dialog.querySelector<HTMLElement>('.ed-inventory-grid')?.scrollTop ?? 0;
+    const characterScroll = dialog.querySelector<HTMLElement>('.ed-character-column')?.scrollTop ?? 0;
     const previousDetail = dialog.querySelector<HTMLElement>('.ed-item-detail-scroll');
     const detailScroll = previousDetail?.scrollTop ?? 0;
     const detailItem = previousDetail?.dataset.itemId;
@@ -652,8 +666,10 @@ export class GameUI {
         ['inventory', 'Equipment', 'bag', 'I'], ['talents', 'Talents', 'sigil', 'T'], ['journal', 'Chronicle', 'book', 'J'],
       ] as const).map(([panel, label, glyph, key]) => `<button data-action="panel-nav" data-id="${panel}" data-focus-key="nav-${panel}" ${this.panel === panel ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span><kbd>${key}</kbd></button>`).join('')}</nav>` : '';
     dialog.className = `ed-dialog ed-dialog-${this.panel}`;
-    dialog.innerHTML = `<div class="ed-dialog-header"><div class="ed-dialog-heading">${folios[this.panel] ? `<span class="ed-dialog-index" aria-hidden="true">${folios[this.panel]}</span>` : ''}<div><div class="ed-eyebrow">${eyebrow}</div><h2 id="ed-dialog-title">${title}</h2></div></div><div class="ed-dialog-header-actions">${this.panelTrail.length ? `<button class="ed-panel-back" data-action="back" data-focus-key="back">${icon('chevron')}<span>Back</span><kbd>ESC</kbd></button>` : ''}<button class="ed-icon-button ed-close" data-action="close" aria-label="Close panel" data-focus-key="close">${icon('close')}${this.panelTrail.length ? '' : '<kbd>ESC</kbd>'}</button></div></div>${sectionNav}<div class="ed-dialog-content">${this.panelContent()}</div>`;
+    dialog.innerHTML = `<div class="ed-dialog-header"><div class="ed-dialog-heading">${folios[this.panel] ? `<span class="ed-dialog-index" aria-hidden="true">${folios[this.panel]}</span>` : ''}<div><div class="ed-eyebrow">${eyebrow}</div><h2 id="ed-dialog-title">${title}</h2></div></div><div class="ed-dialog-header-actions">${this.panelTrail.length ? `<button class="ed-panel-back" data-action="back" data-focus-key="back">${icon('chevron')}<span>Back</span><kbd>ESC</kbd></button>` : ''}<button class="ed-icon-button ed-close" data-action="close" aria-label="Close panel" data-focus-key="close">${icon('close')}${this.panelTrail.length ? '' : '<kbd>ESC</kbd>'}</button></div></div>${sectionNav}${this.panel === 'inventory' ? `<div class="ed-inventory-notice" role="status" aria-live="polite">${escape(this.inventoryNotice || 'Equipment changes take effect immediately.')}</div>` : ''}<div class="ed-dialog-content">${this.panelContent()}</div>`;
     if (!focus) dialog.querySelector<HTMLElement>('.ed-dialog-content')!.scrollTop = contentScroll;
+    const characterColumn = dialog.querySelector<HTMLElement>('.ed-character-column');
+    if (characterColumn && !focus) characterColumn.scrollTop = characterScroll;
     const grid = dialog.querySelector<HTMLElement>('.ed-inventory-grid');
     if (grid) {
       grid.scrollTop = scroll;
@@ -743,11 +759,12 @@ export class GameUI {
     const power = ITEM_POWERS.find((entry) => entry.id === item.power);
     const flask = getLegendaryPotion(item.power);
     const currentFlask = getLegendaryPotion(current?.power);
-    const equipBlocked = !equipped && this.state ? potionEquipBlockedReason(this.state.player, item) : undefined;
+    const equipBlocked = !equipped && this.state ? potionEquipBlockedReason(this.state.player, item) ?? setEquipBlockedReason(this.state.player, item) : undefined;
     const replacedPower = !equipped && current?.power !== item.power ? ITEM_POWERS.find((entry) => entry.id === current?.power) : undefined;
     const comparison = Boolean(current && !equipped);
     const player = this.state?.player;
     const equipment = player?.equipment;
+    const upgrade = player && this.state ? setReforge(item, this.state.chapter, player.level) : undefined;
     const setDetails = player && equipment ? EQUIPMENT_SETS.filter(set => set === equipmentSet(item) || set === equipmentSet(current)).map(set => {
       const worn = equippedSetPieces(equipment, set);
       const nextEquipment = { ...equipment, [item.slot]: item };
@@ -771,8 +788,8 @@ export class GameUI {
       }).join('')}${!equipped ? `<div class="ed-set-projection"><strong>After equipping: ${preview.length}/${set.pieces.length}</strong><span data-set-armor>Character armor: ${Math.round(player.armor)} → ${Math.round(projected.armor)}</span><span data-set-nova>Nova cooldown: ${cooldownText(beforeNova)}s → ${cooldownText(afterNova)}s</span></div>` : ''}</section>`;
     }).join('') : '';
     return `<div class="ed-item-detail-scroll" data-item-id="${escape(item.id)}" tabindex="0" role="region" aria-label="${escape(item.name)} properties and comparison" data-focus-key="item-properties">
-      <div class="ed-inspection-label"><span>Item inspection</span><span>${equipped ? 'Worn' : item.locked ? 'Protected' : 'In your pack'}</span></div>
-      <div class="ed-item-detail-heading${item.assetId || flask ? ' ed-has-art' : ''}"><div class="ed-item-detail-mark ed-rarity-${item.rarity}${equipmentSet(item) ? ' ed-set-item' : ''}">${itemArtwork(item, item.slot)}</div><div><div class="ed-eyebrow ed-rarity-${item.rarity}">${equipmentSet(item) ? 'Set · ' : ''}${escape(item.rarity)} ${flask ? 'flask' : escape(item.slot)} · Lv ${item.level}</div><h3>${escape(item.name)}</h3></div></div>
+      <div class="ed-inspection-label"><span>${escape(item.name)}</span><span>${equipped ? 'Worn' : item.locked ? 'Protected' : 'In your pack'}</span></div>
+      <div class="ed-item-detail-heading${item.assetId || item.wearableId || flask ? ' ed-has-art' : ''}"><div class="ed-item-detail-mark ed-rarity-${item.rarity}${equipmentSet(item) ? ' ed-set-item' : ''}">${itemArtwork(item, item.slot)}</div><div><div class="ed-eyebrow ed-rarity-${item.rarity}">${equipmentSet(item) ? 'Set · ' : ''}${escape(item.rarity)} ${flask ? 'flask' : escape(item.slot)} · Lv ${item.level}</div><h3>${escape(item.name)}</h3></div></div>
       ${flask ? `<section class="ed-relic-power ed-flask-power" aria-label="Legendary flask effects"><div>${icon('flask')}<span>${POTION_ROLES[flask.role]} · F · Chapter ${CHAPTERS[flask.chapter]!.numeral}</span></div><ul>${flask.effects.map(effect => `<li>${escape(effect)}</li>`).join('')}</ul><p>1 of 4 shared charges · 3s cooldown<br>${equipped ? 'Active flask · F' : 'Replaces the F ability when equipped'}<br>Ward refills replenish charges.</p>${!equipped ? `<p class="ed-flask-baseline">Current F: <strong>${escape(currentFlask?.name ?? 'Restorative Flask')}</strong> · ${Math.round((currentFlask?.heal ?? 0.6) * 100)}% life${currentFlask?.criticalBonus ? ` (${Math.round((currentFlask.heal + currentFlask.criticalBonus) * 100)}% critical)` : ''}</p>` : ''}</section>` : ''}
       <div class="ed-stats-heading"><span>Item bonuses</span><span>${comparison ? 'Item change' : ''}</span></div>
       <div class="ed-item-stats">${Object.keys({ ...current?.stats, ...item.stats }).filter((key) => ((item.stats as Record<string, number | undefined>)[key] ?? 0) !== 0 || (!equipped && ((current?.stats as Record<string, number | undefined> | undefined)?.[key] ?? 0) !== 0)).map((key) => {
@@ -783,6 +800,7 @@ export class GameUI {
       }).join('')}</div>
       ${comparison ? `<p class="ed-comparison-note">If equipped, replaces <strong>${escape(current!.name)}</strong>.</p>` : `<p class="ed-comparison-note">${equipped ? 'These bonuses are included in your character totals.' : `Your ${escape(item.slot)} slot is empty.`}</p>`}
       ${setDetails}
+      ${equipmentSet(item) ? `<section class="ed-set-bonuses ed-set-reforge" aria-label="Reforge set piece"><h4>Reforge at current depth</h4>${upgrade ? `<p>Keep this piece and its protection. ${Object.keys(upgrade.stats).map(key => { const k = key as keyof Item['stats']; return `${statLabels[key] ?? key}: ${formatStat(key, item.stats[k] ?? 0)} → ${formatStat(key, upgrade.stats[k] ?? 0)}`; }).join(' · ')}</p><button class="ed-button ed-button-small" data-action="reforge" data-id="${escape(item.id)}" data-focus-key="reforge-${escape(item.id)}" ${player!.gold < upgrade.cost ? 'disabled' : ''}>Reforge · ${upgrade.cost} gold</button>${player!.gold < upgrade.cost ? '<small>Not enough gold.</small>' : ''}` : '<p>Already at its current potential. Descend or gain levels for further improvements.</p>'}</section>` : ''}
       ${power && !flask ? `<section class="ed-relic-power"><div>${icon(skillIcons[power.skill]!)}<span>${power.skill === 'potion' ? 'Legendary flask · F' : 'Relic power'}</span></div><h4>${escape(power.name)}</h4><p>${escape(power.description)}</p></section>` : ''}
       ${replacedPower ? `<div class="ed-power-replaced"><strong>Replaces ${escape(replacedPower.name)}</strong><p>${escape(replacedPower.description)}</p><span>${currentFlask && !flask ? 'F returns to the standard 60% restorative heal.' : 'This power is lost when the current relic is removed.'}</span></div>` : ''}
       <p class="ed-item-flavor">${escape(item.description)}</p>
@@ -883,7 +901,7 @@ export class GameUI {
     const canExport = this.hasSave || (this.state !== null && this.state.phase !== 'menu');
     const pending = this.pendingImport;
     return `<p class="ed-save-intro">${this.sessionOnlyCheckpoint ? '<strong>Browser storage is unavailable. This checkpoint is kept for this session only. Download a save before reloading or closing this tab.</strong>' : 'Your descent is kept in this browser.'} A save file lets you bring it to another browser or to the online game. There is no account or cloud synchronization.</p>
-      <div class="ed-save-options"><section class="ed-save-option"><div class="ed-save-option-heading">${icon('ash')}<h3>Keep a copy</h3></div><p>Download your equipment, collected memories, and checkpoint before moving to another browser or replacing a descent.</p><button class="ed-button" data-action="export-save" data-focus-key="export-save" ${canExport ? '' : 'disabled'}>Download save ${icon('arrow')}</button>${canExport ? '' : '<small>Begin a descent or import a save first.</small>'}</section>
+      <div class="ed-save-options"><section class="ed-save-option"><div class="ed-save-option-heading">${icon('ash')}<h3>Keep a copy</h3></div><p>Download your equipment, collected memories, and checkpoint before moving to another browser or replacing a descent.</p><button class="ed-button" data-action="export-save" data-focus-key="export-save" ${canExport ? '' : 'disabled'}>Download save ${icon('arrow')}</button>${canExport ? '' : '<small>Begin a descent or import a save first.</small>'}${this.actions.hasLegacyBackup() ? '<p>Your original pre-expansion checkpoint was preserved. Download it before returning to an earlier game build.</p><button class="ed-button" data-action="export-legacy-backup" data-focus-key="export-legacy-backup">Download original checkpoint</button>' : ''}</section>
       <section class="ed-save-option"><div class="ed-save-option-heading">${icon('home')}<h3>Bring a descent here</h3></div><p id="ed-save-file-help">Choose a checkpoint JSON file. You can review its progress before replacing anything.</p><label class="ed-save-file-label" for="ed-save-file">Choose save file</label><input id="ed-save-file" type="file" accept=".json,application/json" data-save-import data-focus-key="save-file" aria-describedby="ed-save-file-help"/></section></div>
       ${this.importLoading ? '<p class="ed-save-feedback" role="status">Reading checkpoint…</p>' : ''}
       ${this.saveFeedback ? `<p class="ed-save-feedback ${this.saveFeedback.ok ? 'ed-save-success' : 'ed-save-error'}" role="status">${icon(this.saveFeedback.ok ? 'check' : 'shield')}<span>${escape(this.saveFeedback.message)}</span></p>` : ''}
@@ -1064,6 +1082,7 @@ export class GameUI {
       case 'reset-filters': this.inventoryFilter = 'all'; this.inventoryRarity = 'all'; this.pendingSalvage = null; this.renderPanel(false); break;
       case 'equip': this.pendingSalvage = null; this.actions.equip(id); this.renderPanel(false); break;
       case 'lock-item': this.pendingSalvage = null; this.actions.toggleItemLock(id); this.renderPanel(false); break;
+      case 'reforge': this.pendingSalvage = null; this.actions.reforge(id); this.renderPanel(false); break;
       case 'salvage': this.salvageItem(id, false); break;
       case 'confirm-salvage': if (this.pendingSalvage === id) this.salvageItem(id, true); break;
       case 'cancel-salvage': this.pendingSalvage = null; this.renderPanel(false); break;
@@ -1077,6 +1096,7 @@ export class GameUI {
       case 'dismiss-hint': this.hintsDismissed = true; this.node('controls-hint').hidden = true; break;
       case 'toggle-guide': this.hintsDismissed = !this.hintsDismissed; this.updateFieldGuide(); this.renderPanel(false); break;
       case 'export-save': this.saveFeedback = this.actions.exportSave(); this.renderPanel(false); break;
+      case 'export-legacy-backup': this.saveFeedback = this.actions.exportLegacyBackup(); this.renderPanel(false); break;
       case 'cancel-import': this.clearSaveImport(); this.saveFeedback = { ok: true, message: 'Import canceled. Your descent was not changed.' }; this.renderPanel(false); break;
       case 'confirm-import': {
         if (!this.pendingImport || this.importLoading) break;

@@ -65,7 +65,7 @@ export function activeSetBonuses(equipment: Player['equipment']): { armor: numbe
   }
   return { armor, novaCooldownMultiplier };
 }
-export function makeWearable(def: WearableDefinition, chapter: number, level: number, id: string): Item {
+function wearableStats(def: WearableDefinition, chapter: number, level: number): ItemStats {
   const power = 1 + chapter * 0.35 + level * 0.055;
   const stats: ItemStats = {};
   for (const key of Object.keys(def.stats) as (keyof ItemStats)[]) {
@@ -74,9 +74,12 @@ export function makeWearable(def: WearableDefinition, chapter: number, level: nu
       : key === 'manaRegen' ? Math.round(base * (1 + chapter * 0.12 + level * 0.015) * 10) / 10
       : Math.round(base * power);
   }
+  return stats;
+}
+export function makeWearable(def: WearableDefinition, chapter: number, level: number, id: string): Item {
   const set = equipmentSet({ wearableId: def.id, slot: def.slot });
   return { id, wearableId: def.id, slot: def.slot, name: def.name, description: def.description,
-    level, rarity: set ? 'rare' : 'magic', stats, locked: Boolean(set) };
+    level, rarity: set ? 'rare' : 'magic', stats: wearableStats(def, chapter, level), locked: Boolean(set) };
 }
 export function missingSetPieces(state: Pick<GameState, 'chapter' | 'player' | 'loot'>): WearableDefinition[] {
   const owned = new Set([...state.player.inventory.map(item => item.wearableId), ...state.loot.map(drop => drop.item?.wearableId)]);
@@ -91,4 +94,34 @@ export function rollWearableReward(random: Random, state: Pick<GameState, 'chapt
   const unlocked = WEARABLES.filter(def => def.chapter <= state.chapter && !equipmentSet({ wearableId: def.id, slot: def.slot }));
   const native = unlocked.filter(def => def.chapter === state.chapter);
   return random.pick(native.length ? native : unlocked);
+}
+
+/** Historical wearables retain their original rolls. The catalog has a deterministic
+ * stat formula, so an imported item must match some eligible acquisition depth. */
+export function validWearableStats(def: WearableDefinition, stats: ItemStats, chapter: number, level: number): boolean {
+  for (let depth = def.chapter; depth <= chapter; depth++) {
+    const expected = wearableStats(def, depth, level);
+    const keys = Object.keys(expected) as (keyof ItemStats)[];
+    if (Object.keys(stats).length === keys.length && keys.every(key => Object.hasOwn(stats, key) && stats[key] === expected[key])) return true;
+  }
+  return false;
+}
+
+/** The full-set cooldown is a loadout commitment for the duration of recovery. */
+export function setEquipBlockedReason(player: Pick<Player, 'equipment' | 'cooldowns'>, item: Item): string | undefined {
+  if (player.cooldowns.nova <= 0.000001) return undefined;
+  const before = activeSetBonuses(player.equipment).novaCooldownMultiplier;
+  const after = activeSetBonuses({ ...player.equipment, [item.slot]: item }).novaCooldownMultiplier;
+  return before !== after ? 'Nova recovering. Resume play to finish its cooldown before changing The Final Bell.' : undefined;
+}
+
+export interface SetReforge { stats: ItemStats; level: number; cost: number }
+/** Upgrade the original instance instead of destroying it to farm a new copy. */
+export function setReforge(item: Item, chapter: number, level: number): SetReforge | undefined {
+  const def = wearableDefinition(item.wearableId);
+  if (!def || !equipmentSet(item) || chapter < def.chapter || level < item.level) return undefined;
+  const stats = wearableStats(def, chapter, level);
+  const keys = Object.keys(stats) as (keyof ItemStats)[];
+  if (!keys.every(key => stats[key]! >= (item.stats[key] ?? 0)) || !keys.some(key => stats[key]! > (item.stats[key] ?? 0))) return undefined;
+  return { stats, level, cost: 20 + chapter * 5 + level * 2 };
 }

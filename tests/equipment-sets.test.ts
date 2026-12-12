@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Random } from '../src/core/math';
 import { GameEngine } from '../src/game/engine';
-import { activeSetBonuses, equipmentSet, equippedSetPieces, EQUIPMENT_SETS, makeWearable, missingSetPieces, rollWearableReward, wearableDefinition, WEARABLES } from '../src/game/equipment-sets';
+import { activeSetBonuses, equipmentSet, equippedSetPieces, EQUIPMENT_SETS, makeWearable, missingSetPieces, rollWearableReward, setReforge, wearableDefinition, WEARABLES } from '../src/game/equipment-sets';
 import { createPlayer, deriveStats, skillCooldown } from '../src/game/progression';
 import { decodeSave, type SavePayload } from '../src/game/save';
 import { createWorld } from '../src/game/world';
@@ -110,10 +110,17 @@ test('actual equipment actions protect pieces and set cooldown survives checkpoi
   const ordinary = piece('furnace-greaves');
   p.inventory.push(ordinary);
   const remaining = p.cooldowns.nova;
+  assert.equal(game.equipItem(ordinary.id), false, 'cannot retain the short cooldown with a different loadout');
+  assert.equal(p.cooldowns.nova, remaining);
+  assert.equal(skillCooldown(p, 'nova'), 5.1);
+  for (let i = 0; i < 420; i++) game.tick(1 / 60, { ...EMPTY_INPUT });
   assert.equal(game.equipItem(ordinary.id), true);
-  assert.equal(p.cooldowns.nova, remaining, 'swapping cannot reset an in-progress cooldown');
   assert.equal(skillCooldown(p, 'nova'), 6.8);
   assert.ok(game.drainEvents().some(event => event.text?.includes('The Final Bell lost')));
+  game.tick(1 / 60, { ...EMPTY_INPUT, nova: true });
+  assert.ok(p.cooldowns.nova > 6.7);
+  assert.equal(game.equipItem(pieces[2]!.id), false, 'cannot shorten an already-running ordinary cooldown');
+  assert.equal(p.equipment.boots?.id, ordinary.id);
 });
 
 test('legacy checkpoints default new slots to null and invalid identities/references are rejected', () => {
@@ -311,4 +318,50 @@ test('seeded wearable probabilities and earlier-family recovery stay bounded', (
   assert.equal(rollWearableReward(random, state, { boss: true, elite: false })?.id, 'vigil-helm');
   state.player.inventory.push(piece('vigil-helm', 0), piece('vigil-aegis', 1));
   assert.equal(rollWearableReward(random, state, { boss: true, elite: false })?.id, 'vigil-sabatons');
+});
+
+test('reforge improves an early set instance in place, charges gold once, and survives reload', () => {
+  const game = freshAt(3), p = game.state.player;
+  const early = makeWearable(wearableDefinition('vigil-helm')!, 0, 2, 'early-helm');
+  p.inventory.push(early); assert.ok(game.equipItem(early.id));
+  const originalArmor = p.armor;
+  const upgrade = setReforge(early, game.state.chapter, p.level)!;
+  assert.ok(upgrade);
+  p.gold = upgrade.cost - 1;
+  assert.equal(game.reforgeSetItem(early.id), false);
+  assert.equal(p.armor, originalArmor);
+  p.gold = upgrade.cost + 17;
+  assert.ok(game.reforgeSetItem(early.id));
+  assert.equal(p.gold, 17);
+  assert.equal(p.equipment.helmet, early);
+  assert.equal(early.locked, true);
+  assert.equal(early.id, 'early-helm');
+  assert.deepEqual(early.stats, upgrade.stats);
+  assert.ok(p.armor > originalArmor);
+  assert.equal(game.reforgeSetItem(early.id), false);
+  assert.equal(p.gold, 17);
+  const restored = new GameEngine(1); assert.ok(restored.loadSave(game.serialize()));
+  assert.deepEqual(restored.state.player.equipment.helmet, early);
+});
+
+test('wearable saves accept legitimate historical stats but reject forged attributes and values', () => {
+  const game = freshAt(5), p = game.state.player;
+  const early = makeWearable(wearableDefinition('vigil-helm')!, 0, 2, 'early-helm');
+  p.inventory.push(early); assert.ok(game.equipItem(early.id));
+  const raw = JSON.parse(game.serialize());
+  assert.ok(decodeSave(JSON.stringify(raw)));
+  for (const mutate of [
+    (item: typeof early) => { item.stats.damage = 500; },
+    (item: typeof early) => { item.stats.armor = 200; },
+    (item: typeof early) => { delete item.stats.maxHp; },
+    (item: typeof early) => { item.stats.maxHp = makeWearable(wearableDefinition('vigil-helm')!, 6, 2, 'future').stats.maxHp; },
+  ]) {
+    const invalid = structuredClone(raw); mutate(invalid.player.inventory[1]);
+    assert.equal(decodeSave(JSON.stringify(invalid)), null);
+  }
+  const forgedGround = structuredClone(raw);
+  const boots = makeWearable(wearableDefinition('vigil-sabatons')!, 2, 5, 'ground-boots');
+  boots.stats.manaRegen = 10;
+  forgedGround.loot.push({ id: forgedGround.nextId++, kind: 'item', x: p.x, z: p.z, amount: 1, item: boots });
+  assert.equal(decodeSave(JSON.stringify(forgedGround)), null);
 });

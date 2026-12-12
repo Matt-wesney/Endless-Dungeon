@@ -828,3 +828,28 @@ kbd { font: 600 11px var(--ed-sans); }
 .ed-set-item.ed-item-detail-mark { color: #315b40; }
 .ed-set-projection { display: grid; gap: 3px; padding-top: 8px; border-top: 1px solid #64806b66; }
 @media (max-width: 760px) { .ed-set-loadout { grid-column: 1 / -1; } }
+
+/* Equipment feedback belongs to the folio, never above its actionable content. */
+.ed-inventory-open .ed-toasts { visibility: hidden; }
+.ed-inventory-notice { flex: 0 0 auto; padding: 5px 24px; min-height: 27px; color: #36533e; background: #e0e6d4; border-bottom: 1px solid #84957c; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.ed-item-detail-scroll .ed-inspection-label { position: sticky; top: 0; z-index: 1; background: #f3eddf; padding: 5px 0 8px; }
+.ed-item-detail-scroll .ed-inspection-label > span:first-child { overflow-wrap: anywhere; }
+.ed-set-reforge button { margin-top: 5px; }
+.ed-set-reforge small { display: block; margin-top: 4px; }
+.ed-character-column { scrollbar-color: #a4b795 #25372d; }
+@media (max-height: 820px) and (min-width: 761px) {
+  .ed-dialog-inventory .ed-character-column { padding: 12px 14px; }
+  .ed-dialog-inventory .ed-character-identity { padding-bottom: 8px; }
+  .ed-dialog-inventory .ed-character-strip { padding: 8px 0; gap: 6px 8px; }
+  .ed-dialog-inventory .ed-character-stat strong { font-size: 17px; }
+  .ed-dialog-inventory .ed-section-label { margin: 10px 0 3px; }
+  .ed-dialog-inventory .ed-equipment-slot { padding: 4px 0; gap: 6px; }
+  .ed-dialog-inventory .ed-equipment-icon { width: 32px; height: 34px; flex-basis: 32px; }
+  .ed-dialog-inventory .ed-equipment-slot small { margin-bottom: 1px; }
+  .ed-dialog-inventory .ed-set-loadout { padding: 6px 0; }
+  .ed-dialog-inventory .ed-set-loadout small { margin-top: 2px; }
+  .ed-dialog-inventory .ed-gold { padding: 7px 0; }
+  .ed-dialog-inventory .ed-inventory-footer { padding-top: 6px; }
+  .ed-dialog-inventory .ed-item-detail-heading.ed-has-art { grid-template-columns: 76px minmax(0, 1fr); padding: 8px 0; }
+  .ed-dialog-inventory .ed-item-detail-mark .ed-item-art { width: 76px; height: 76px; }
+}

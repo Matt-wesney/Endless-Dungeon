@@ -3,7 +3,7 @@ import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkabl
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
 import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, skillCooldown, xpRequired } from './progression';
 import { decodeSave, encodeSave } from './save';
-import { equipmentSet, equippedSetPieces, EQUIPMENT_SETS, makeWearable, rollWearableReward, SET_COLOR } from './equipment-sets';
+import { equipmentSet, equippedSetPieces, EQUIPMENT_SETS, makeWearable, rollWearableReward, setEquipBlockedReason, setReforge, activeSetBonuses, SET_COLOR } from './equipment-sets';
 import { ITEM_SLOTS } from './types';
 import { inCombatFootprint } from './combat-footprint';
 import { availablePotionPool, equippedPotion, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_DROP_CHANCE, rollLegendaryPotion } from './legendary-potions';
@@ -307,9 +307,10 @@ export class GameEngine {
     const rank = player.talents.conflagration ?? 0;
     const radius = 4.2 + rank * 0.25;
     const damage = player.damage * 1.8 * (1 + rank * 0.12);
-    this.novaBurst(player, radius, damage, 0.85);
+    const finalBell = activeSetBonuses(player.equipment).novaCooldownMultiplier < 1;
+    this.novaBurst(player, radius, damage, 0.85, finalBell ? 0x9ac7ad : 0xffbd73);
     if (hasRelicPower(player, 'nova-echo')) this.echoes.push({ x: player.x, z: player.z, delay: 0.7, radius: radius * 0.8, damage: damage * 0.5 });
-    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z });
+    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z, ...(finalBell ? { itemSet: 'last-vigil' } : {}) });
   }
 
   private novaBurst(point: Vec2, radius: number, damage: number, stun: number, color = 0xffbd73, kind = 'nova'): number {
@@ -956,8 +957,8 @@ export class GameEngine {
     const player = this.state.player;
     const item = player.inventory.find(entry => entry.id === id);
     if (!item || player.equipment[item.slot]?.id === item.id) return false;
-    const blocked = potionEquipBlockedReason(player, item);
-    if (blocked) { this.toast(blocked, 'flask-recovery'); return false; }
+    const blocked = potionEquipBlockedReason(player, item) ?? setEquipBlockedReason(player, item);
+    if (blocked) { this.toast(blocked, 'equipment-recovery'); return false; }
     const before = EQUIPMENT_SETS.map(set => equippedSetPieces(player.equipment, set).length);
     player.equipment[item.slot] = item;
     deriveStats(player);
@@ -968,6 +969,21 @@ export class GameEngine {
         this.emit({ type: 'toast', kind: count >= bonus.pieces ? 'set-active' : 'set-lost', text: `${bonus.name} ${count >= bonus.pieces ? 'active' : 'lost'} · ${count}/${set.pieces.length}`, color: SET_COLOR });
       }
     });
+    this.emit({ type: 'save' });
+    return true;
+  }
+
+  reforgeSetItem(id: string): boolean {
+    const state = this.state, player = state.player;
+    if (state.phase !== 'playing' && state.phase !== 'paused') return false;
+    const item = player.inventory.find(entry => entry.id === id);
+    const upgrade = item && setReforge(item, state.chapter, player.level);
+    if (!item || !upgrade || player.gold < upgrade.cost) return false;
+    player.gold -= upgrade.cost;
+    // Mutate the existing instance: equipment points at the inventory object.
+    item.stats = upgrade.stats; item.level = upgrade.level;
+    deriveStats(player);
+    this.emit({ type: 'toast', kind: 'set-reforged', text: `${item.name} reforged · −${upgrade.cost} gold`, color: SET_COLOR });
     this.emit({ type: 'save' });
     return true;
   }

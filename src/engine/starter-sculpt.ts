@@ -1,10 +1,10 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three';
-import type { StarterAssetId } from '../game/types';
+import type { StarterAssetId, WearableId } from '../game/types';
 import { starterDefinition } from '../game/starter-items';
 import { meshVoxels, VoxelVolume } from './voxel';
 import { getLegendaryPotion, type LegendaryPotionId } from '../game/legendary-potions';
 import { createPotionSculpt } from './potion-sculpt';
-export type EquipmentArtId = StarterAssetId | LegendaryPotionId;
+export type EquipmentArtId = StarterAssetId | LegendaryPotionId | WearableId;
 
 interface Surface { color: number; roughness: number; metalness: number; emission?: number }
 // Material IDs follow the one-based VoxelVolume convention. Distinct polished edges,
@@ -315,11 +315,118 @@ function bankedCoal(): VoxelVolume {
   return v;
 }
 
-const SCULPTS: Record<StarterAssetId, () => VoxelVolume> = {
+/** Wearable sculptures share the existing material/portrait pipeline. Every family
+ * has an authored silhouette, trim, and construction details, not a slot glyph. */
+function helmetShell(rx: number, ry: number, rz: number, material: number, hood = false): VoxelVolume {
+  const v = new VoxelVolume([-0.38, -0.34, -0.34], [0.38, 0.43, 0.36], 0.014);
+  v.fill((x, y, z) => {
+    const r = (x / rx) ** 2 + ((y - 0.045) / ry) ** 2 + (z / rz) ** 2;
+    return y > -0.25 && between(r, 0.64, 1) && !(z > 0 && abs(x) < rx * (hood ? 0.72 : 0.62) && y < 0.07 && y > -0.17);
+  }, material);
+  return v;
+}
+function vigilHelm(): VoxelVolume {
+  const v = helmetShell(0.245, 0.29, 0.22, M.soot);
+  v.box(0, 0.095, 0.19, 0.38, 0.062, 0.085, M.brass, 0.015);
+  v.box(0, -0.065, 0.195, 0.067, 0.24, 0.08, M.iron, 0.013);
+  for (const s of [-1, 1]) {
+    v.box(s * 0.16, -0.105, 0.15, 0.09, 0.23, 0.13, M.iron, 0.022);
+    v.box(s * 0.16, -0.19, 0.19, 0.08, 0.025, 0.035, M.brass);
+  }
+  for (const x of [-0.085, 0, 0.085]) v.box(x, 0.096, 0.237, 0.018, 0.04, 0.018, M.soot);
+  v.fill((x,y,z) => abs(x) < 0.023 && y > 0.12 && between(((y - 0.045) / 0.304) ** 2 + (z / 0.23) ** 2, 0.88, 1.05), M.iron);
+  return v;
+}
+function ashclothHood(): VoxelVolume {
+  const v = helmetShell(0.235, 0.27, 0.213, M.linen, true);
+  v.fill((x,y,z) => y < -0.13 && y > -0.31 && between((x / (0.25 - (y + 0.13) * 0.25)) ** 2 + (z / 0.23) ** 2, 0.67, 1.01) && !(z > 0 && abs(x) < 0.14), M.leather);
+  v.fill((x,y,z) => y > 0.08 && abs(x) < 0.018 && between(((y-0.045)/0.28)**2+(z/0.225)**2, 0.83,1.02), M.stitch);
+  for (const x of [-0.17,0.17]) v.box(x, -0.17, 0.15, 0.04, 0.16, 0.055, M.stitch, 0.009);
+  return v;
+}
+function archiveVisor(): VoxelVolume {
+  const v = helmetShell(0.26, 0.23, 0.25, M.verdigris);
+  v.box(0, -0.045, 0.22, 0.42, 0.24, 0.11, M.bronze, 0.035);
+  for (const x of [-0.12,0.12]) v.box(x, 0.017, 0.275, 0.14, 0.045, 0.09, 0, 0.01);
+  for (const x of [-0.09,-0.03,0.03,0.09]) v.box(x,-0.105,0.275,0.023,0.065,0.10,0);
+  for (const x of [-0.2,0.2]) v.ellipsoid(x, 0.06, 0.19, 0.04, 0.04, 0.04, M.brass);
+  return v;
+}
+function kilnwardCoif(): VoxelVolume {
+  const v = helmetShell(0.255, 0.285, 0.215, M.fireclay);
+  for (const y of [-0.13,-0.03,0.07,0.17]) {
+    v.fill((x,yy,z) => abs(yy-y-0.035*(abs(x)/0.26)**2)<0.032 && between((x/0.27)**2+((yy-0.045)/0.30)**2+(z/0.235)**2,0.79,1.04) && !(z>0&&abs(x)<0.12&&yy<0.08), M.iron);
+  }
+  v.box(0,0.1,0.21,0.34,0.04,0.07,M.copper,0.012);
+  for (const s of [-1,1]) v.box(s*0.17,-0.13,0.12,0.095,0.22,0.12,M.soot,0.02);
+  return v;
+}
+function bootProfile(height: number, width: number, toe: number, upper: number, sole: number): VoxelVolume {
+  const v = new VoxelVolume([-0.25,-0.31,-0.26],[0.25,0.51,0.42],0.014);
+  v.box(0,-0.25,0.07,width*2.12,0.075,toe+0.24,sole,0.034);
+  v.ellipsoid(0,-0.16,0.08,width,0.12,toe,upper);
+  v.fill((x,y,z)=>between(y,-0.18,height)&&between((x/(width*(1-0.15*y)))**2+((z+0.055)/(width*1.05))**2,0.53,1.05),upper);
+  v.fill((x,y,z)=>abs(y-height)<0.026&&between((x/width)**2+((z+0.055)/(width*1.1))**2,0.58,1.12),sole);
+  return v;
+}
+function vigilSabatons(): VoxelVolume {
+  const v=bootProfile(0.27,0.134,0.28,M.soot,M.leather);
+  for (const z of [0.055,0.135,0.215,0.29]) {
+    v.fill((x,y,zz)=>abs(zz-z)<0.04&&y>-0.16&&y<-0.055&&between((x/0.143)**2+((y+0.16)/0.13)**2+((zz-0.08)/0.3)**2,0.58,1.1),M.iron);
+  }
+  v.box(0,0.08,0.066,0.18,0.28,0.09,M.iron,0.025);
+  v.box(0,0.2,0.11,0.16,0.035,0.035,M.brass,0.008);
+  v.box(0,0.08,0.119,0.035,0.18,0.026,M.brass,0.006);
+  return v;
+}
+function pilgrimTreads(): VoxelVolume {
+  const v=bootProfile(0.06,0.12,0.23,M.leather,M.iron);
+  for (const y of [-0.06,-0.015,0.03]) {
+    v.box(0,y,0.067,0.12,0.018,0.038,M.stitch,0.004);
+  }
+  v.box(0,-0.19,-0.135,0.23,0.07,0.12,M.iron,0.014);
+  return v;
+}
+function soundingBoots(): VoxelVolume {
+  const v=bootProfile(0.31,0.126,0.24,M.verdigris,M.leather);
+  for (const y of [-0.06,0.08,0.22]) {
+    v.fill((x,yy,z)=>abs(yy-y)<0.027&&between((x/0.135)**2+((z+0.055)/0.147)**2,0.68,1.1),M.leather);
+    v.box(0,y,0.09,0.096,0.067,0.038,M.bronze,0.012);
+    v.box(0,y,0.113,0.052,0.035,0.015,M.soot);
+  }
+  return v;
+}
+function furnaceGreaves(): VoxelVolume {
+  const v=bootProfile(0.38,0.15,0.25,M.leather,M.soot);
+  v.box(0,0.08,0.064,0.235,0.49,0.105,M.iron,0.045);
+  v.box(0,0.09,0.126,0.044,0.43,0.038,M.copper,0.012);
+  for(const x of [-0.075,0.075]) for(const y of [-0.09,0.1,0.27]) v.ellipsoid(x,y,0.124,0.021,0.021,0.019,M.copper);
+  v.box(0,-0.14,0.23,0.25,0.12,0.19,M.iron,0.035);
+  return v;
+}
+function vigilAegis(): VoxelVolume {
+  const v=armorVolume(); torso(v,M.soot);
+  for (let i=0;i<5;i++) {
+    const cy=-0.24+i*0.098;
+    v.fill((x,y,z)=>abs(y-cy-0.055*(abs(x)/0.32)**2)<0.055&&between((x/0.315)**2+(z/0.183)**2,0.70,1.03)&&!(y>0.23&&abs(x)<0.11),M.iron);
+    v.fill((x,y,z)=>abs(y-cy+0.04-0.055*(abs(x)/0.32)**2)<0.013&&between((x/0.319)**2+(z/0.19)**2,0.81,1.04),M.brass);
+  }
+  for (const s of [-1,1]) { shoulder(v,s,M.iron,0.15); v.ellipsoid(s*0.27,0.30,0.14,0.04,0.038,0.026,M.brass); }
+  belt(v,M.leather,M.brass,-0.28);
+  v.ellipsoid(0,0.11,0.18,0.093,0.099,0.036,M.brass);
+  v.box(0,0.125,0.218,0.085,0.075,0.018,M.soot,0.01);
+  v.box(0,0.068,0.218,0.115,0.025,0.018,M.soot,0.006);
+  return v;
+}
+
+const SCULPTS: Record<StarterAssetId | WearableId, () => VoxelVolume> = {
   'vigil-longsword': vigilLongsword, navebreaker, 'pilgrim-jack': pilgrimJack, 'hearth-lantern': hearthLantern,
   'sounding-sabre': soundingSabre, 'archive-lamellar': archiveLamellar, 'diver-halfplate': diverHalfplate,
   'sounding-weight': soundingWeight, 'shift-falchion': shiftFalchion, 'kilnward-cuirass': kilnwardCuirass,
   'shift-bell': shiftBell, 'banked-coal': bankedCoal,
+  'vigil-helm': vigilHelm, 'vigil-aegis': vigilAegis, 'vigil-sabatons': vigilSabatons,
+  'ashcloth-hood': ashclothHood, 'pilgrim-treads': pilgrimTreads, 'archive-visor': archiveVisor,
+  'sounding-boots': soundingBoots, 'kilnward-coif': kilnwardCoif, 'furnace-greaves': furnaceGreaves,
 };
 
 /** Geometry and portrait share the same source, face occlusion and material data.
@@ -328,7 +435,7 @@ export function createStarterGeometry(id: EquipmentArtId): BufferGeometry {
   const potion = getLegendaryPotion(id);
   const sculpt = potion ? createPotionSculpt(potion) : undefined;
   const surfaces: readonly Surface[] = sculpt?.surfaces ?? SURFACES;
-  const geometry = meshVoxels(sculpt?.volume ?? SCULPTS[id as StarterAssetId]());
+  const geometry = meshVoxels(sculpt?.volume ?? SCULPTS[id as StarterAssetId | WearableId]());
   const color = geometry.getAttribute('color');
   const indices = geometry.index!;
   const materialIds = new Uint8Array(color.count);
@@ -358,7 +465,7 @@ export function createStarterGeometry(id: EquipmentArtId): BufferGeometry {
   return geometry;
 }
 
-/** Shared GPU resources are bounded to forty authored IDs for the renderer lifetime.
+/** Shared GPU resources are bounded to forty-nine authored IDs for the renderer lifetime.
  * Individual drops never own or dispose these materials or meshes' geometry. */
 export class StarterAssetFactory {
   private readonly geometries = new Map<EquipmentArtId, BufferGeometry>();

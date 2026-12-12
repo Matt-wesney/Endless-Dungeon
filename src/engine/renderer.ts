@@ -20,7 +20,7 @@ import { WorldVisual } from './world';
 import { hash3 } from './voxel';
 import { StarterAssetFactory } from './starter-sculpt';
 import { starterArt } from '../game/starter-items';
-import { equipmentSet, SET_COLOR } from '../game/equipment-sets';
+import { equipmentSet, wearableDefinition, SET_COLOR } from '../game/equipment-sets';
 import { getLegendaryPotion } from '../game/legendary-potions';
 import { CombatEffectFactory, type EffectVisual } from './combat-effects';
 
@@ -366,7 +366,7 @@ export class DungeonRenderer {
     const group = new Group();
     const color = drop.item ? new Color(equipmentSet(drop.item) ? SET_COLOR : RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
     const potion = getLegendaryPotion(drop.item?.power);
-    const artId = potion?.id ?? (drop.item && starterArt(drop.item)?.id);
+    const artId = potion?.id ?? (drop.item && (starterArt(drop.item)?.id ?? wearableDefinition(drop.item.wearableId)?.id));
     if (artId) {
       const object = this.starterAssets.create(artId);
       object.rotation.z = 0.45 + (drop.id % 7) * 0.19;
@@ -452,7 +452,7 @@ export class DungeonRenderer {
     if (event.type === 'kill') this.emit(x, 0.7, z, 24, 0x756d61, 2.6);
     if (event.type === 'player-hit') { this.shake = 0.12; this.emit(x, 1, z, 10, 0xc8826b, 2.2); }
     if (event.type === 'cast') {
-      if (event.kind === 'nova') { this.emit(x, 0.2, z, 80, 0xffb35b, 6); this.shake = 0.16; }
+      if (event.kind === 'nova') { this.emit(x, 0.2, z, 80, event.itemSet === 'last-vigil' ? 0x9ac7ad : 0xffb35b, 6); this.shake = 0.16; }
       if (event.kind === 'dodge') this.emit(x, 0.2, z, 18, 0xa7b2b5, 1.5);
       if (event.kind === 'potion' && !event.color) this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
     }

@@ -8,11 +8,11 @@ import { createWorld } from '../src/game/world';
 
 const game = new GameEngine(3129); game.startNew();
 const save: SavePayload = JSON.parse(game.serialize());
-save.chapter = 2; save.player.level = 5; save.enemies = [];
+save.chapter = 2; save.player.level = 5; save.player.gold = 200; save.enemies = [];
 save.discovery = { currentRegionId: '', visitedRegionIds: [], memoryIds: [], cacheIds: [] };
 save.checkpoint = { ...createWorld(2, save.seed).spawn };
 const make = (id: WearableId) => makeWearable(wearableDefinition(id)!, 2, 5, 'set-review-' + id);
-const helm = make('vigil-helm'), chest = make('vigil-aegis');
+const helm = makeWearable(wearableDefinition('vigil-helm')!, 0, 2, 'set-review-vigil-helm'), chest = make('vigil-aegis');
 save.player.inventory.push(helm, chest, make('archive-visor'), make('furnace-greaves'));
 const flask = makeLegendaryPotion(LEGENDARY_POTIONS[0]!, 5, 'set-review-flask');
 save.player.inventory.push(flask); save.player.equipment.relic = flask.id;
