@@ -815,10 +815,10 @@ kbd { font: 600 11px var(--ed-sans); }
 /* Set identity uses text as well as a restrained verdigris accent. */
 .ed-set-loadout { padding: 10px 0; border-bottom: 1px solid #a9b59535; color: #c1e0c7; font-size: 12px; }
 .ed-set-loadout small { display: block; margin-top: 4px; color: #ced8bf; }
-.ed-set-bonuses { margin: 14px 0; padding: 12px; border: 1px solid #64806b; background: #dce3d1; color: #344d3c; font-size: 12px; line-height: 1.55; }
-.ed-set-bonuses h4 { margin: 0 0 8px; font: 600 15px var(--ed-serif); }
+.ed-set-bonuses, .ed-set-reforge { margin: 14px 0; padding: 12px; border: 1px solid #64806b; background: #dce3d1; color: #344d3c; font-size: 12px; line-height: 1.55; }
+.ed-set-bonuses h4, .ed-set-reforge h4 { margin: 0 0 8px; font: 600 15px var(--ed-serif); }
 .ed-set-bonuses ul { margin: 0 0 10px; padding-left: 16px; }
-.ed-set-bonuses p { margin: 7px 0; }
+.ed-set-bonuses p, .ed-set-reforge p { margin: 7px 0; }
 .ed-set-bonuses .ed-set-active { color: #24563c; }
 .ed-filters { flex-wrap: wrap; }
 .ed-filter { flex: 1 0 auto; }
@@ -850,6 +850,6 @@ kbd { font: 600 11px var(--ed-sans); }
   .ed-dialog-inventory .ed-set-loadout small { margin-top: 2px; }
   .ed-dialog-inventory .ed-gold { padding: 7px 0; }
   .ed-dialog-inventory .ed-inventory-footer { padding-top: 6px; }
-  .ed-dialog-inventory .ed-item-detail-heading.ed-has-art { grid-template-columns: 76px minmax(0, 1fr); padding: 8px 0; }
-  .ed-dialog-inventory .ed-item-detail-mark .ed-item-art { width: 76px; height: 76px; }
+  .ed-dialog-inventory .ed-item-detail-heading.ed-wearable-art { grid-template-columns: 76px minmax(0, 1fr); padding: 8px 0; }
+  .ed-dialog-inventory .ed-wearable-art .ed-item-detail-mark .ed-item-art { width: 76px; height: 76px; }
 }

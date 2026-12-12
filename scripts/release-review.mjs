@@ -161,8 +161,8 @@ try {
   record('explicit replacement imports and migrates a real version 1 progression fixture');
 
   // Simulate a returning player whose original v1 checkpoint is already in this
-  // browser. Close the running page before writing the test storage state so
-  // its pagehide handler cannot replace the legacy fixture.
+  // browser. A separate browser context isolates its storage from the running
+  // transfer test and its pagehide saves.
   const rollbackContext = await makeContext();
   await rollbackContext.addInitScript(({ key, legacy }) => {
     if (!sessionStorage.getItem('seeded-legacy')) { localStorage.setItem(key, legacy); sessionStorage.setItem('seeded-legacy', '1'); }
