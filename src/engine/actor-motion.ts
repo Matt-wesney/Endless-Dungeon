@@ -123,9 +123,9 @@ export class ActorVisual {
   /** Only one fitted hero geometry is owned at a time. Reforging or unrelated
    * changes do not rebuild it; the existing skeleton and animation remain intact. */
   private syncWearables(player: Player): void {
-    const helmet = player.equipment.helmet?.wearableId;
-    const armor = player.equipment.armor?.wearableId;
-    const boots = player.equipment.boots?.wearableId;
+    const helmet = player.equipment?.helmet?.wearableId;
+    const armor = player.equipment?.armor?.wearableId;
+    const boots = player.equipment?.boots?.wearableId;
     if (helmet === this.worn.helmet && armor === this.worn.armor && boots === this.worn.boots) return;
     const next = { helmet, armor, boots };
     const replacement = helmet || armor || boots ? sculptRig('player', next) : null;
