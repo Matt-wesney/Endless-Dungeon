@@ -20,6 +20,16 @@ server.stdout.on('data', chunk => serverOutput += chunk); server.stderr.on('data
 const wait = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
 const saved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), saveKey);
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
+async function failureSnapshot() {
+  let timer;
+  try {
+    return await Promise.race([
+      page.evaluate(() => ({ state: window.__ENDLESS_DUNGEON__?.snapshot(), hidden: document.hidden,
+        focused: document.activeElement?.id, boot: Boolean(document.querySelector('#boot')) })).catch(() => null),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
 const dialog = () => page.locator('[data-node="dialog"]');
 const action = name => dialog().locator('[data-action="' + name + '"]');
 const card = id => page.locator('.ed-item-card[data-id="set-review-' + id + '"]');
@@ -119,16 +129,14 @@ try {
   const cast = await snapshot();
   assert.ok(cast.player.cooldowns.nova <= 5.1 + 1e-9);
   assert.ok(cast.player.mana < 100);
-  await nova.hover();
-  await assertFullyVisible(nova.locator('.ed-skill-tooltip'), 'Nova tooltip');
-  assert.match(await nova.locator('[data-skill-details]').textContent(), /5\.1s COOLDOWN/);
-  await capture('active-set-nova-hud');
-  // Capturing a software-rendered frame may outlast the original cooldown.
-  // Cast again from ready and immediately open the pack to freeze recovery.
-  await wait(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.nova <= 0 && window.__ENDLESS_DUNGEON__.snapshot().player.mana >= 28);
-  await page.keyboard.press('KeyQ');
-  await wait(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.nova > 0);
+  // Check the actual cooldown commitment immediately, before any costly
+  // software-rendered screenshot or hover can consume the recovery interval.
   await openPack();
+  const recovering = await snapshot();
+  assert.equal(recovering.phase, 'paused');
+  assert.ok(recovering.player.cooldowns.nova > 0 && recovering.player.cooldowns.nova <= 5.1 + 1e-9);
+  report.lockedCooldown = recovering.player.cooldowns.nova;
+  await checkpoint();
   await dialog().locator('[data-action="filter"][data-id="wearable"]').click();
   await select('archive-visor');
   assert.equal(await action('equip').isDisabled(), true);
@@ -159,6 +167,22 @@ try {
   assert.equal((await saved()).player.equipment.relic, fixture.flask);
   assert.deepEqual((await saved()).player.inventory.find(item => item.id === afterHelm.id), afterHelm);
   await wait(() => window.__ENDLESS_DUNGEON__.snapshot().wornWearables?.helmet === 'vigil-helm');
+  // A real Continue restores full mana and clears transient cooldowns by the
+  // checkpoint contract. Test the HUD cast independently of the lock check.
+  await page.keyboard.press('Escape');
+  await wait(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  const readyAfterReload = await snapshot();
+  assert.ok(readyAfterReload.player.cooldowns.nova <= 0 && readyAfterReload.player.mana >= 28);
+  await page.keyboard.press('KeyQ');
+  await wait(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.nova > 0);
+  const hudCast = await snapshot();
+  assert.ok(hudCast.player.cooldowns.nova <= 5.1 + 1e-9);
+  assert.ok(hudCast.player.mana < readyAfterReload.player.mana);
+  await nova.hover();
+  await assertFullyVisible(nova.locator('.ed-skill-tooltip'), 'Nova tooltip');
+  assert.match(await nova.locator('[data-skill-details]').textContent(), /5\.1s COOLDOWN/);
+  await capture('active-set-nova-hud');
+  await record('real post-reload cast and native HUD verify the reduced Nova cooldown');
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.warnings, []);
   await record('reload restores all three equipped set identities and preserves independent relic; no console errors');
@@ -166,6 +190,7 @@ try {
   await context.close();
 } catch (error) {
   report.failure = error.stack ?? String(error);
+  if (page) { report.failureSnapshot = await failureSnapshot(); await checkpoint(); }
   if (page) await page.screenshot({ path: new URL('failure.png', output).pathname, timeout: 15_000 }).catch(() => {});
   console.error(error); process.exitCode = 1;
 } finally {
