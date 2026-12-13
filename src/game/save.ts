@@ -1,7 +1,8 @@
-import { BOSS_REWARD_SLOTS, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, MEMORIES, RELIC_POWERS, SAVE_VERSION, TALENTS } from './content';
+import { BOSS_REWARD_SLOTS, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, MEMORIES, ITEM_POWERS, SAVE_VERSION, TALENTS } from './content';
 import type { DiscoveryProgress, EnemyKind, GameState, Item, ItemSlot, ItemStats, LootDrop, RunStats, Vec2 } from './types';
 import { createWorld } from './world';
 import { starterDefinition } from './starter-items';
+import { getLegendaryPotion } from './legendary-potions';
 import { legendaryWeaponDefinition } from './legendary-weapons';
 
 interface SavedEnemy extends Vec2 { id: number; kind: EnemyKind; elite: boolean; encounterId?: string }
@@ -53,7 +54,8 @@ function validItem(value: unknown): value is Item {
   }
   if (value.legendaryWeaponId !== undefined && (!legendaryWeaponDefinition(value.legendaryWeaponId)
       || value.slot !== 'weapon' || value.rarity !== 'legendary' || value.assetId !== undefined || value.power !== undefined)) return false;
-  if (value.power !== undefined && (value.slot !== 'relic' || !member(value.power, RELIC_POWERS.map(power => power.id)))) return false;
+  if (value.power !== undefined && (value.slot !== 'relic' || !member(value.power, ITEM_POWERS.map(power => power.id)))) return false;
+  if (getLegendaryPotion(value.power) && value.rarity !== 'legendary') return false;
   for (const [key, stat] of Object.entries(value.stats)) {
     if (!(key in statLimits) || !number(stat, 0, statLimits[key as keyof ItemStats])) return false;
   }
@@ -145,5 +147,13 @@ export function decodeSave(serialized: string): SavePayload | null {
     if (typeof progress.currentRegionId !== 'string' || (progress.currentRegionId !== '' && (!world.regions.some(region => region.id === progress.currentRegionId) || !progress.visitedRegionIds.includes(progress.currentRegionId)))) return null;
     discovery = progress as unknown as DiscoveryProgress;
   }
+  // Stable power identity owns the vessel's name and lore. Older draft checkpoints
+  // keep their rolled stats, instance ID and protection while their copy is refreshed.
+  const restoreFlaskCopy = (item: Item) => {
+    const potion = getLegendaryPotion(item.power);
+    if (potion) { item.name = potion.name; item.description = potion.flavor; }
+  };
+  inventory.forEach(restoreFlaskCopy);
+  for (const drop of value.loot) if (drop.kind === 'item') restoreFlaskCopy(drop.item as Item);
   return { ...value, version: SAVE_VERSION, discovery, ...(sourceVersion === 1 ? { migratedFrom: 1 } : {}) } as unknown as SavePayload;
 }

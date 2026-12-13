@@ -37,3 +37,7 @@ This pass deliberately does not change enemy health, weapon stats, the campaign 
 ### Browser regression coverage
 
 The controlled development-browser visual review now triggers actual machinery warnings in both realms from validated checkpoint fixtures. It checks all eight authored ring meshes against simulation coordinates, asserts a single visible active warning in reduced-motion mode, verifies the paused warning timer, captures the real canvas, and resumes the simulation to assert exactly one armor-adjusted hit. This is targeted regression coverage, not a claim of completed art review or player-earned progression.
+
+## Updated stacked base
+
+This branch now incorporates the reconciled Legendary Arsenal base (including current main's flask systems and split mandatory campaign browser scenarios). The original realm pressure, keeper patterns, visual checks and regressions are retained. Environmental telegraphs remain source-less and are not cancelled by the enemy-source/stun gate; the current main combat-footprint helper remains authoritative. Both original branch histories are preserved. Combined CI must pass before integrating into main; this merge is not a new playtest result.

@@ -3,6 +3,8 @@ import test from 'node:test';
 import { GameEngine } from '../src/game/engine';
 import { cleaveFootprint, createLegendaryWeapon, eliteLegendaryRoll, equippedLegendaryWeapon, LEGENDARY_WEAPONS, legendaryWeaponDefinition } from '../src/game/legendary-weapons';
 import { decodeSave } from '../src/game/save';
+import { equippedPotion, LEGENDARY_POTIONS, makeLegendaryPotion } from '../src/game/legendary-potions';
+import { INVENTORY_CAPACITY } from '../src/game/content';
 import { EMPTY_INPUT, type Enemy, type InputFrame } from '../src/game/types';
 import { createStarterGeometry, StarterAssetFactory } from '../src/engine/starter-sculpt';
 import { ActorFactory } from '../src/engine/actor-motion';
@@ -209,4 +211,37 @@ test('unclaimed boss weapon survives checkpoint reload and is recovered before c
   assert.ok(game.state.player.inventory.some(item => item.id === reward.id));
   const invalid = JSON.parse(saved); invalid.loot[0].bossWeapon = 'true';
   assert.equal(decodeSave(JSON.stringify(invalid)), null);
+});
+
+test('legendary flask priority and weapon pickup preserve both item identities and valid checkpoints', () => {
+  const game = new GameEngine(8); game.startNew(); game.state.enemies = [];
+  const p = game.state.player;
+  while (p.inventory.length < INVENTORY_CAPACITY - 1) p.inventory.push({ ...p.inventory[0]!, id: 'combined-filler-' + p.inventory.length });
+  const save = JSON.parse(game.serialize());
+  const flask = makeLegendaryPotion(LEGENDARY_POTIONS[0]!, 1, 'combined-flask');
+  const weapon = createLegendaryWeapon(0, 1, 'combined-weapon');
+  save.loot = [{ id: save.nextId++, kind: 'item', x: p.x, z: p.z, amount: 1, item: weapon },
+    { id: save.nextId++, kind: 'item', x: p.x, z: p.z, amount: 1, item: flask }];
+  assert.ok(game.loadSave(JSON.stringify(save)));
+  game.drainEvents();
+  advance(game, 1 / 60);
+  assert.ok(game.state.player.inventory.some(item => item.id === flask.id));
+  assert.ok(game.state.loot.some(drop => drop.item?.id === weapon.id));
+  assert.equal(equippedPotion(game.state.player), undefined);
+  assert.equal(game.drainEvents().filter(event => event.type === 'save' && event.kind === 'legendary-flask').length, 1);
+  assert.ok(decodeSave(game.serialize()));
+
+  // Free exactly one slot through the normal inventory action, then allow the
+  // still-present weapon to be collected. The save event follows floor removal.
+  const filler = game.state.player.inventory.find(item => item.id.startsWith('combined-filler-'))!;
+  assert.ok(game.salvageItem(filler.id));
+  game.drainEvents();
+  advance(game, 1 / 60);
+  assert.ok(game.state.player.inventory.some(item => item.id === weapon.id));
+  assert.ok(!game.state.loot.some(drop => drop.item?.id === weapon.id));
+  assert.equal(game.drainEvents().filter(event => event.type === 'save' && event.kind === 'legendary-weapon').length, 1);
+  const restored = new GameEngine(9);
+  assert.ok(restored.loadSave(game.serialize()));
+  assert.ok(restored.state.player.inventory.some(item => item.id === flask.id));
+  assert.ok(restored.state.player.inventory.some(item => item.id === weapon.id));
 });

@@ -20,6 +20,7 @@ import { WorldVisual } from './world';
 import { hash3 } from './voxel';
 import { StarterAssetFactory } from './starter-sculpt';
 import { starterArt } from '../game/starter-items';
+import { getLegendaryPotion } from '../game/legendary-potions';
 import { equippedLegendaryWeapon, legendaryWeapon, legendaryWeaponDefinition } from '../game/legendary-weapons';
 import { CombatEffectFactory, type EffectVisual } from './combat-effects';
 
@@ -387,9 +388,10 @@ export class DungeonRenderer {
   private makeLoot(drop: LootDrop): Group {
     const group = new Group();
     const color = drop.item ? new Color(RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
-    const definition = drop.item && (legendaryWeapon(drop.item) ?? starterArt(drop.item));
-    if (definition) {
-      const object = this.starterAssets.create(definition.id);
+    const potion = getLegendaryPotion(drop.item?.power);
+    const artId = potion?.id ?? (drop.item && (legendaryWeapon(drop.item) ?? starterArt(drop.item))?.id);
+    if (artId) {
+      const object = this.starterAssets.create(artId);
       object.rotation.z = 0.45 + (drop.id % 7) * 0.19;
       group.add(object);
     } else {
@@ -485,12 +487,15 @@ export class DungeonRenderer {
         this.shake = 0.16;
       }
       if (event.kind === 'dodge') this.emit(x, 0.2, z, 18, 0xa7b2b5, 1.5);
-      if (event.kind === 'potion') this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
+      if (event.kind === 'potion' && !event.color) this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
       if (event.kind === 'archive-pressure' || event.kind === 'furnace-pressure') this.emit(x, 0.15, z, 10, event.kind === 'archive-pressure' ? 0x86cdd0 : 0xf4b275, 0.8);
     }
     if (['seal', 'boss-kill', 'level-up'].includes(event.type)) this.emit(x, 0.9, z, 90, 0xecc577, 4);
     if (event.type === 'memory' || event.type === 'cache') this.emit(x, 0.9, z, 24, 0xe1c58a, 1.2);
-    if (event.type === 'relic') this.emit(x, 0.6, z, 20, event.kind === 'lance-chain' ? 0x91d4e2 : 0xf1ba70, 2.5);
+    if (event.type === 'relic') {
+      const potion = getLegendaryPotion(event.kind);
+      this.emit(x, 0.6, z, potion ? 24 : 20, potion?.color ?? (event.kind === 'lance-chain' ? 0x91d4e2 : 0xf1ba70), potion ? 1.7 : 2.5);
+    }
     if (event.type === 'pickup' && event.weaponId) {
       const weapon = legendaryWeaponDefinition(event.weaponId);
       if (weapon) this.emit(x, 0.5, z, this.settings.quality === 'low' ? 10 : 24, weapon.accent, 1.8);
@@ -539,16 +544,30 @@ export class DungeonRenderer {
         name.textContent = enemy.name;
       }
     }
-    for (const drop of state.loot) {
-      if (!drop.item || Math.hypot(drop.x - state.player.x, drop.z - state.player.z) > 11) continue;
-      const id = `loot-${drop.id}`;
-      active.add(id);
+    const nearbyLoot = state.loot.filter(drop => drop.item && Math.hypot(drop.x - state.player.x, drop.z - state.player.z) <= 11)
+      .sort((a, b) => Number(Boolean(getLegendaryPotion(b.item?.power))) - Number(Boolean(getLegendaryPotion(a.item?.power))) || a.id - b.id);
+    const placed: { x: number; y: number; height: number }[] = [];
+    for (const drop of nearbyLoot) {
+      const item = drop.item!;
+      const id = `loot-${drop.id}`; active.add(id);
       const point = this.project(drop.x, drop.z, 0.7);
+      const flask = getLegendaryPotion(item.power);
       const label = this.label(id, 'loot-label');
-      label.style.transform = `translate(${point.x}px,${point.y}px)`;
-      label.style.color = RARITY_COLORS[drop.item.rarity];
-      label.textContent = drop.item.name;
-      label.hidden = !point.visible;
+      label.classList.toggle('legendary-flask-label', Boolean(flask));
+      const copy = flask ? `${item.name} · Flask` : item.name;
+      if (label.textContent !== copy) label.textContent = copy;
+      label.style.color = RARITY_COLORS[item.rarity];
+      // Four bounded candidate rows; preserve the flask's position first rather
+      // than drawing two illegible labels over one another. Beams remain visible.
+      const height = flask ? 26 : 18;
+      const y = [0, -24, -48, -72].map(offset => point.y + offset)
+        .find(candidate => candidate >= height && !placed.some(other =>
+          Math.abs(other.x - point.x) < 204 && Math.abs(other.y - candidate) < Math.max(height, other.height)));
+      label.hidden = !point.visible || y === undefined;
+      if (point.visible && y !== undefined) {
+        label.style.transform = `translate(${point.x}px,${y}px)`;
+        placed.push({ x: point.x, y, height });
+      }
     }
     for (const item of state.world.interactables) {
       if (item.used || Math.hypot(item.x - state.player.x, item.z - state.player.z) > 9) continue;

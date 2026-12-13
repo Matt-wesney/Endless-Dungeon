@@ -90,7 +90,8 @@ The interface pauses and isolates gameplay input while a blocking panel is open.
 - **An expanded opening:** eleven named regions, a safe sanctuary, an optional reliquary route, Sister Ilyra and her retinue, and Bellkeeper patterns with paired tolls, locked sweeps, and staggered strikes.
 - **Fourteen collected memories and seven guarded relic caches**, with physical interaction objects, shared eligibility prompts, persistent discoveries, and a collected-only memory journal.
 - **A complete baseline combat kit:** directional melee, a piercing projectile, area damage, dodge, healing, telegraphed enemies, and boss encounters.
-- **Three actual relic powers:** delayed Cinder Nova echoes, an Ember Lance redirect, and damaging trails left by dodges. These are gameplay effects rather than descriptive bonuses.
+- **Three original relic powers:** delayed Cinder Nova echoes, an Ember Lance redirect, and damaging trails left by dodges.
+- **28 legendary flasks:** four themed vessels per chapter, with individually authored roles, lore and fine-voxel loot/inspection art. Bonus drops never replace standard equipment; enemies can award a flask (8% ordinary, 35% elite, boss guaranteed if capacity and an unowned vessel permit). Equip one in the relic slot to change **F**; it uses the same four-charge pool and three-second cooldown. [Flask catalog and design review](docs/LEGENDARY_POTIONS.md). Balance and runtime visual review remain subject to validation.
 - **Character progression:** experience, levels, ranked talents, weapon/armor/relic equipment, rarity and stat modifiers, accurate replacement comparison, sorting/filtering, item protection, rare-salvage confirmation, and flask refills at awakened wards.
 - **Legendary arsenal:** seven chapter-themed weapons with scaled legendary stats, real equipped-only Cleave/Lance/Nova powers, original emissive voxel sculpts shared between loot, held blades and inventory portraits, and bounded signature particles. Each boss leaves its original relic and its chapter's weapon (unclaimed boss weapons are recovered at the gate); elites have a 12% chance of an extra weapon when the floor has room. See [Legendary Arsenal](docs/LEGENDARY_ARSENAL.md) for mechanics, checks, and limitations.
 - **Opening equipment collection:** twelve original fine-voxel weapons, armor pieces and relics in ordinary Chapter I–III drops, with authored stat profiles, mesh-derived portraits, and selected-item inspection. Movement and critical bonuses retain their fractional percentages; regeneration includes ember-per-second units. See the [art and loot plan](docs/STARTER_EQUIPMENT.md) and [equipment review](docs/STARTER_EQUIPMENT_REVIEW.md) for scope and measured evidence.
@@ -158,6 +159,9 @@ npm run test:pages
 
 # Interface hierarchy, keyboard navigation, and native desktop captures
 npm run test:ui
+
+# Isolated legendary flask native portrait, inspection and F-key review
+npm run test:flasks
 
 # Opening fire, smoke, dust, quality presets, and pause/reduced-motion behavior
 npm run test:atmosphere
