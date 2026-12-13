@@ -10,7 +10,7 @@ const output = new URL('../artifacts/visual-qa-review/', import.meta.url);
 await mkdir(output, { recursive: true });
 const report = {
   passed: false, startedAt: new Date().toISOString(),
-  method: 'Controlled presentation fixtures in the real Vite development application. Uses the development-only engine/renderer harness to isolate annular danger, sector contact, particles, corpse, projectile, and material cases. Captures hide the DOM interface and labels to isolate the rendered canvas. This is not an earned player journey or a production-build smoke test. Native Chromium captures; SwiftShader is not target-GPU performance evidence.',
+  method: 'Controlled presentation fixtures in the real Vite development application. Uses the development-only engine/renderer harness to isolate annular danger, sector contact, particles, corpse, projectile, material and late keeper warning cases. Most captures hide the DOM interface and labels to isolate the rendered canvas; final-keeper HUD captures retain the interface. This is not an earned player journey or a production-build smoke test. Native Chromium captures; SwiftShader is not target-GPU performance evidence.',
   checks: [], captures: [], errors: [], warnings: [],
 };
 const persist = () => writeFile(new URL('report.json', output), JSON.stringify(report, null, 2));
@@ -172,6 +172,52 @@ try {
     renderer.setSettings({ quality: 'high', reducedMotion: false, cameraShake: 0, cameraZoom: 1 });
   }, chapters[1].save);
   await freezeCheck('05-archive-paused', 'Earned Chapter II checkpoint used as a controlled paused fixture; water, portal, practical lights and sculpture must all remain stationary.');
+  // Generate the actual attack plans through the authoritative engine, then
+  // pause for inspection; never hand-construct a new boss warning.
+  for (const fixture of [
+    { chapter: 3, pattern: 1, phase: 1, name: 'Silver Judgment', count: 2, file: '06-regent-judgment' },
+    { chapter: 4, pattern: 1, phase: 2, name: 'Thorn Corridor', count: 3, file: '07-thorn-corridor' },
+    { chapter: 5, pattern: 1, phase: 1, name: 'Starfall Passage', count: 4, file: '08-starfall-passage' },
+    { chapter: 6, pattern: 0, phase: 3, name: 'Crown’s Edict', count: 3, file: '09-final-edict' },
+  ]) {
+    const planned = await page.evaluate(({ save, pattern, phase }) => {
+      const { engine } = window.__ED_DEV__;
+      if (!engine.loadSave(save)) throw Error('Valid late chapter checkpoint failed to restore');
+      engine.resume();
+      const state = engine.state;
+      state.enemies = [];
+      const input = { moveX: 0, moveZ: 0, aimX: 0, aimZ: 0, attack: false, lance: false, nova: false, dodge: false, potion: false, interact: false };
+      for (const ward of state.world.shrines) {
+        state.player.x = ward.x; state.player.z = ward.z + 1;
+        engine.tick(1 / 60, { ...input, interact: true }); engine.tick(1 / 60, input);
+      }
+      const boss = state.enemies.find(enemy => enemy.boss);
+      if (!boss) throw Error('Fixture could not bind the wards');
+      Object.assign(state.player, { x: boss.x, z: boss.z + 3 });
+      Object.assign(boss, { cooldown: 0, windup: 0, attackTimer: 0, pattern, phase, hp: boss.maxHp * (phase === 3 ? 0.25 : phase === 2 ? 0.4 : 1) });
+      state.effects = [];
+      engine.tick(1 / 60, input); engine.pause();
+      return { name: boss.intent, effects: state.effects.filter(effect => effect.hostile).map(effect => ({ x: effect.x, z: effect.z, radius: effect.radius, delay: effect.delay })) };
+    }, { save: chapters[fixture.chapter].save, pattern: fixture.pattern, phase: fixture.phase });
+    assert.equal(planned.name, fixture.name);
+    assert.equal(planned.effects.length, fixture.count);
+    assert.ok(planned.effects.every(effect => effect.delay > 0));
+    await rendered(3);
+    await capture(fixture.file, 'Actual ' + fixture.name + ' simulation warning from a controlled late-chapter encounter; paused before contact.');
+    await page.waitForFunction(name => document.querySelector('[data-node="boss-title"]')?.textContent?.includes(name), fixture.name, { timeout: 45_000 });
+    if (fixture.chapter === 6) {
+      await page.screenshot({ path: fileURLToPath(new URL('09b-final-edict-hud.png', output)), timeout: screenshotTimeout });
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.evaluate(() => window.__ED_DEV__.renderer.setSettings({ quality: 'low', reducedMotion: true, cameraShake: 0, cameraZoom: 1 }));
+      await rendered(3);
+      const titleFits = await page.locator('[data-node="boss-title"]').evaluate(node => {
+        const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+      });
+      assert.ok(titleFits, 'Named phase-three intent fits the smaller desktop viewport');
+      await page.screenshot({ path: fileURLToPath(new URL('09c-final-edict-hud-1024.png', output)), timeout: screenshotTimeout });
+    }
+    await record(fixture.name + ': authoritative warning count and native scene capture');
+  }
   assert.deepEqual(report.errors, [], 'No runtime or WebGL shader errors');
   report.passed = true;
 } catch (error) {

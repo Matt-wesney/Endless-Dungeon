@@ -9,6 +9,7 @@ import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, It
 import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
 import { getFlaskRefillPrompt, getInteraction } from './interaction';
+import { isLateKeeperChapter, lateKeeperPhase, planLateKeeper } from './late-keeper-patterns';
 
 const STEP = 1 / 60;
 const ENEMY_BASE = {
@@ -22,8 +23,9 @@ const ENEMY_BASE = {
 interface PendingAction {
   sourceId: number; delay: number; type: 'melee' | 'shot' | 'charge' | 'summon';
   angle: number; damage: number; count: number; spread: number; speed: number;
+  spawnPoint?: Vec2; straightCharge?: boolean;
 }
-interface Charge { vx: number; vz: number; remaining: number; hit: boolean }
+interface Charge { vx: number; vz: number; remaining: number; hit: boolean; straight?: boolean }
 interface Navigation { path: Vec2[]; nextUpdate: number }
 
 /** Authoritative fixed-step gameplay. The renderer observes this state; it never awards damage or loot. */
@@ -413,7 +415,13 @@ export class GameEngine {
       }
       const charge = this.charges.get(enemy.id);
       if (charge) {
-        const point = moveWithCollision(this.state.world, enemy, charge.vx * dt, charge.vz * dt, enemy.radius);
+        const travelDt = charge.straight ? Math.min(dt, charge.remaining) : dt;
+        const destination = { x: enemy.x + charge.vx * travelDt, z: enemy.z + charge.vz * travelDt };
+        // A committed Starfall lane never slides sideways around a pillar.
+        if (charge.straight && !hasLineOfSight(this.state.world, enemy, destination, enemy.radius)) {
+          this.charges.delete(enemy.id); enemy.mode = 'idle'; continue;
+        }
+        const point = charge.straight ? destination : moveWithCollision(this.state.world, enemy, charge.vx * dt, charge.vz * dt, enemy.radius);
         enemy.x = point.x; enemy.z = point.z; enemy.mode = 'attack';
         if (!charge.hit && distance(enemy.x, enemy.z, player.x, player.z) < enemy.radius + player.radius + 0.2) {
           this.damagePlayer(enemy.damage * 1.25, 'charge'); charge.hit = true;
@@ -511,8 +519,18 @@ export class GameEngine {
           this.spawnProjectile(enemy, action.angle + offset, action.speed, action.damage, true, kind);
         }
       } else if (action.type === 'charge') {
-        this.charges.set(enemy.id, { vx: Math.sin(action.angle) * action.speed, vz: Math.cos(action.angle) * action.speed, remaining: enemy.boss ? 0.55 : 0.42, hit: false });
+        this.charges.set(enemy.id, { vx: Math.sin(action.angle) * action.speed, vz: Math.cos(action.angle) * action.speed, remaining: enemy.boss ? 0.55 : 0.42, hit: false, straight: action.straightCharge });
         enemy.angle = action.angle;
+      } else if (action.spawnPoint) {
+        // Authored Regent witnesses use the exact announced floor position.
+        // Restored witnesses also count against the cap; no repeated spawn loop.
+        const point = action.spawnPoint;
+        if (this.state.enemies.length < 54 && this.livingWitnesses() < 2 && isWalkable(this.state.world, point.x, point.z, ENEMY_BASE.acolyte.radius)
+          && distance(point.x, point.z, this.state.player.x, this.state.player.z) > 1.5) {
+          const summoned = this.createEnemy('acolyte', point);
+          summoned.name = 'Ossuary Witness'; this.state.enemies.push(summoned); this.alerted.add(summoned.id);
+          this.effect('seal', point, 1, 0.7, 0xc1bdaa);
+        }
       } else {
         for (let i = 0; i < action.count && this.state.enemies.length < 54; i++) {
           const angle = this.random.range(0, TAU);
@@ -524,17 +542,41 @@ export class GameEngine {
     this.pendingActions = this.pendingActions.filter(action => action.delay > 0);
   }
 
+  private livingWitnesses(): number {
+    return this.state.enemies.filter(enemy => enemy.kind === 'acolyte' && !enemy.encounterId && enemy.hp > 0).length;
+  }
+
   private updateBoss(enemy: Enemy, d: number, dt: number): void {
     const player = this.state.player;
-    if (enemy.phase === 1 && enemy.hp <= enemy.maxHp * 0.5) {
+    const chapter = this.state.chapter;
+    const late = isLateKeeperChapter(chapter);
+    if (late) {
+      const nextPhase = lateKeeperPhase(chapter, enemy.hp / enemy.maxHp);
+      if (nextPhase > enemy.phase) {
+        enemy.phase = nextPhase; enemy.pattern = 0; enemy.intent = undefined;
+        enemy.windup = 0; enemy.cooldown = 1.8; enemy.mode = 'idle';
+        // Give a clean phase-transition interval; unrelated enemies and their
+        // projectiles remain genuine threats.
+        this.pendingActions = this.pendingActions.filter(action => action.sourceId !== enemy.id);
+        this.state.effects = this.state.effects.filter(effect => !effect.hostile || effect.sourceId !== enemy.id);
+        this.state.projectiles = this.state.projectiles.filter(projectile => !projectile.hostile || projectile.sourceId !== enemy.id);
+        this.charges.delete(enemy.id);
+        this.effect('nova', enemy, 3.4, 0.8, CHAPTERS[chapter]!.palette.emissive);
+        this.toast(nextPhase === 3 ? 'The Hollow King breaks his final oath.' : enemy.name + ' draws on the broken seal.', 'boss-phase-' + nextPhase);
+        this.emit({ type: 'cast', kind: 'keeper-phase', x: enemy.x, z: enemy.z });
+        return;
+      }
+    } else if (enemy.phase === 1 && enemy.hp <= enemy.maxHp * 0.5) {
       enemy.phase = 2;
       enemy.cooldown = 1.6;
       this.effect('nova', enemy, 3.4, 0.8, CHAPTERS[this.state.chapter]!.palette.emissive);
       this.toast(`${enemy.name} draws on the broken seal.`, 'boss-phase');
-      if (this.state.chapter === 0 || this.state.chapter === 3 || this.state.chapter === 6) this.pendingActions.push({ sourceId: enemy.id, delay: 0.9, type: 'summon', angle: 0, damage: 0, count: 2, spread: 0, speed: 0 });
+      if (this.state.chapter === 0) this.pendingActions.push({ sourceId: enemy.id, delay: 0.9, type: 'summon', angle: 0, damage: 0, count: 2, spread: 0, speed: 0 });
     }
-    if (enemy.cooldown > 0) {
-      if (d > 5.5) {
+    // Late keepers cannot mark a distant player through other rooms.
+    const blocked = late && (d > 12 || !hasLineOfSight(this.state.world, enemy, player, 0.12));
+    if (enemy.cooldown > 0 || blocked) {
+      if (d > 5.5 || blocked) {
         const sanctum = this.state.world.rooms.find(room => room.kind === 'sanctum')!;
         const target = { x: clamp(player.x, sanctum.x - sanctum.w / 2 + 2, sanctum.x + sanctum.w / 2 - 2), z: clamp(player.z, sanctum.z - sanctum.d / 2 + 2, sanctum.z + sanctum.d / 2 - 2) };
         this.moveEnemy(enemy, target, dt);
@@ -542,6 +584,28 @@ export class GameEngine {
       return;
     }
     const pattern = enemy.pattern++;
+    if (late) {
+      const plan = planLateKeeper(this.state.world, chapter, pattern, enemy.phase, enemy, player, enemy.angle, 2 - this.livingWitnesses());
+      const color = CHAPTERS[chapter]!.palette.emissive;
+      enemy.intent = plan.name; enemy.windup = plan.windup; enemy.cooldown = plan.cooldown; enemy.mode = 'windup';
+      for (const action of plan.actions) {
+        if (action.kind === 'area') this.markDanger(enemy, action.point, action.radius, action.delay, enemy.damage * action.damageScale,
+          action.linger, action.innerRadius, { angle: action.angle, arc: action.arc });
+        else if (action.kind === 'fan') {
+          this.pendingActions.push({ sourceId: enemy.id, delay: action.delay, type: 'shot', angle: action.angle, damage: enemy.damage * action.damageScale,
+            count: action.count, spread: action.spread, speed: action.speed });
+          this.effect('telegraph', enemy, 2.25, action.delay, color, { delay: action.delay, sourceId: enemy.id, hostile: true, angle: action.angle, arc: action.spread });
+        } else if (action.kind === 'charge') {
+          this.pendingActions.push({ sourceId: enemy.id, delay: action.delay, type: 'charge', angle: action.angle, damage: enemy.damage, count: 0, spread: 0, speed: action.speed, straightCharge: true });
+          for (const point of action.warnings) this.effect('telegraph', point, action.warningRadius, action.delay + 0.55, color, { delay: action.delay, sourceId: enemy.id, hostile: true });
+        } else {
+          this.pendingActions.push({ sourceId: enemy.id, delay: action.delay, type: 'summon', angle: 0, damage: 0, count: 1, spread: 0, speed: 0, spawnPoint: action.point });
+          this.effect('telegraph', action.point, 1.1, action.delay, 0xc1bdaa, { delay: action.delay, sourceId: enemy.id, hostile: true });
+        }
+      }
+      this.emit({ type: 'cast', kind: plan.cue, text: plan.name, x: enemy.x, z: enemy.z });
+      return;
+    }
     const harder = enemy.phase === 2;
     enemy.windup = 1.15; enemy.mode = 'windup';
     enemy.cooldown = harder ? 2.55 : 3.1;
@@ -589,29 +653,7 @@ export class GameEngine {
           }
         } else this.markDanger(enemy, enemy, 4.4, 1.25, enemy.damage * 1.5);
         break;
-      case 3:
-        if (pattern % 3 === 0) this.pendingActions.push({ sourceId: enemy.id, delay: 0.8, type: 'summon', angle: 0, damage: 0, count: harder ? 3 : 2, spread: 0, speed: 0 });
-        fan(harder ? 7 : 5, 1.8);
-        if (pattern % 2 === 1) this.markDanger(enemy, enemy, 4.5, 1.2, enemy.damage, 0, 1.9);
-        break;
-      case 4:
-        pools(harder ? 4 : 3, 2.3, 3.3);
-        if (pattern % 2 === 1) fan(3, 0.75, 1.1, enemy.angle, 9.5);
-        enemy.cooldown = 3.5;
-        break;
-      case 5:
-        if (pattern % 2 === 0) fan(harder ? 15 : 11, TAU - 0.3, 1.1, enemy.angle, 7.5);
-        else {
-          this.pendingActions.push({ sourceId: enemy.id, delay: 0.9, type: 'charge', angle: enemy.angle, damage: enemy.damage, count: 0, spread: 0, speed: 14 });
-          this.markDanger(enemy, { x: player.x, z: player.z }, 2.4, 1.7, enemy.damage * 0.9);
-        }
-        break;
-      default:
-        if (pattern % 3 === 0) this.markDanger(enemy, enemy, 6.5, 1.25, enemy.damage * 1.15, 0, 2.5);
-        else if (pattern % 3 === 1) fan(harder ? 11 : 7, 2.1, 0.95, enemy.angle, 9);
-        else pools(harder ? 4 : 3, 2.2, 2.8);
-        if (harder && pattern % 3 === 0) fan(5, 1.8, 1.8, enemy.angle, 7);
-        enemy.cooldown = harder ? 2.9 : 3.4;
+
     }
   }
 
@@ -669,7 +711,13 @@ export class GameEngine {
         continue;
       }
       if (effect.remaining <= 0) continue;
-      if (effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
+      if (effect.damage <= 0) {
+        if (effect.hostile && effect.delay > 0 && effect.sourceId !== 0) {
+          const source = this.state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0);
+          if (!source || source.stun > 0.3) { effect.remaining = 0; continue; }
+        }
+        effect.delay = Math.max(0, effect.delay - dt); continue;
+      }
       if (effect.delay > 0) {
         const source = effect.hostile ? this.state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0) : null;
         if (effect.hostile && (!source || source.stun > 0.3)) { effect.remaining = 0; continue; }
@@ -919,7 +967,7 @@ export class GameEngine {
     for (const enemy of state.enemies) {
       enemy.x = enemy.spawnX; enemy.z = enemy.spawnZ; enemy.hp = enemy.maxHp;
       enemy.windup = 0; enemy.attackTimer = 0; enemy.hurtTimer = 0; enemy.stun = 0;
-      enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.mode = 'idle';
+      enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.intent = undefined; enemy.mode = 'idle';
     }
     this.toast('Returned to the last bound ward. Your progress is intact.', 'checkpoint');
     this.updateDiscovery();
@@ -1038,6 +1086,9 @@ export class GameEngine {
     this.nextId = saved.nextId;
     this.random = new Random(saved.rngState);
     candidate.enemies = saved.enemies.map(enemy => this.createEnemy(enemy.kind, { x: enemy.x, z: enemy.z }, enemy.elite, enemy.id, enemy.encounterId));
+    if (saved.chapter === 3) for (const enemy of candidate.enemies) {
+      if (enemy.kind === 'acolyte' && !enemy.encounterId) enemy.name = 'Ossuary Witness';
+    }
     // Restored encounters receive fresh, fair windups without consuming the saved future random stream.
     for (const enemy of candidate.enemies) enemy.cooldown = 1.5;
     this.random.state = saved.rngState;

@@ -102,6 +102,8 @@ export interface Enemy extends Actor {
   kind: EnemyKind; name: string; elite: boolean; boss: boolean;
   damage: number; speed: number; cooldown: number; windup: number; stun: number;
   spawnX: number; spawnZ: number; phase: number; pattern: number;
+  /** Transient, authoritative name of the committed keeper action. */
+  intent?: string;
   mode: 'idle' | 'move' | 'windup' | 'attack' | 'stunned';
   encounterId?: string;
 }

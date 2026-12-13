@@ -120,7 +120,7 @@ An input must produce the intended state transition by the next appropriate simu
 
 Use distinct silhouettes and behavior for approach, pressure, support, and area denial. The first-pass roster may share rigging and materials, but the role must be apparent through movement and attack. Avoid tracking attacks that remain locked to the player until their damage frame without a designed dodge rule. Enemies must recover after attacks and obey collision and arena bounds.
 
-Bosses are encounters with readable loops, not simply larger health pools. Phase changes require a clear cue, a finite transition, and a valid path back to normal play. Death, victory, and chapter transition are mutually coherent states. The game must not keep damaging a player behind a victory or pause screen.
+Bosses are encounters with readable loops, not simply larger health pools. Phase changes require a clear cue, a finite transition, and a valid path back to normal play. The late keeper encounter pass uses three named patterns per keeper, committed geometry, and bounded recovery; the Hollow King uses 65% and 30% health thresholds for three phases. See [LATE_KEEPERS.md](LATE_KEEPERS.md). Death, victory, and chapter transition are mutually coherent states. The game must not keep damaging a player behind a victory or pause screen.
 
 ## 5. Progression, items, and economy
 

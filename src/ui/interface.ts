@@ -336,7 +336,9 @@ export class GameUI {
     this.node('boss').hidden = !boss || isMenu;
     if (boss) {
       this.text('boss-name', boss.name);
-      this.text('boss-title', chapter.bossTitle);
+      const lateKeeper = state.chapter >= 3;
+      const phaseLabel = ['I', 'II', 'III'][boss.phase - 1] ?? 'I';
+      this.text('boss-title', lateKeeper ? 'Phase ' + phaseLabel + ' · ' + (boss.intent && (boss.windup > 0 || boss.mode === 'attack') ? boss.intent : 'Recovery') : chapter.bossTitle);
       this.node('boss-fill').style.width = `${percent(boss.hp, boss.maxHp)}%`;
       this.node('boss-hp').setAttribute('aria-label', `${boss.name}, ${Math.ceil(percent(boss.hp, boss.maxHp))} percent health`);
       this.node('boss-hp').setAttribute('aria-valuemin', '0');

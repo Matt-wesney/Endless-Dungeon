@@ -114,7 +114,7 @@ These systems establish and deepen the proving loop. The opening production mile
 | VI | **The Astral Bastion** — an observatory facing a false sky | The Starless Sentinel |
 | VII | **The Hollow Crown** — the promise beneath the throne | The Hollow King |
 
-The full story, combat principles, visual direction, and production scope are in the [game bible](docs/GAME_BIBLE.md).
+The full story, combat principles, visual direction, and production scope are in the [game bible](docs/GAME_BIBLE.md). Chapters IV–VII now have named, distinct keeper action sequences and recovery windows; the Hollow King has three health-gated phases. See the [late keeper design and review](docs/LATE_KEEPERS.md) for exact mechanics and verification boundaries.
 
 ## Saves and recovery
 

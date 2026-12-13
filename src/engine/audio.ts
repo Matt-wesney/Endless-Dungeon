@@ -361,6 +361,28 @@ export class AudioEngine {
         this.noise({ duration: 0.045, gain: 0.035, frequency: 1600, pan, priority: 2 }, 'highpass');
         break;
       }
+      case 'keeper-regent':
+      case 'keeper-thorns':
+      case 'keeper-sentinel':
+      case 'keeper-king':
+      case 'keeper-phase': {
+        if (!this.allow(kind, 0.4)) return;
+        const root = chapterSound(this.lastChapter).root;
+        if (kind === 'keeper-regent') {
+          this.tone({ duration: 0.78, gain: 0.08, frequency: root * 2, endFrequency: root, pan, priority: 2 }, 'triangle');
+          this.noise({ duration: 0.42, gain: 0.065, frequency: 640, endFrequency: 250, pan, priority: 2 }, 'bandpass');
+        } else if (kind === 'keeper-thorns') {
+          this.noise({ duration: 0.72, gain: 0.095, frequency: 480, endFrequency: 1450, attack: 0.14, pan, priority: 2 }, 'bandpass');
+          this.tone({ duration: 0.5, gain: 0.05, frequency: root * 1.5, endFrequency: root * 2, pan, priority: 2 });
+        } else if (kind === 'keeper-sentinel') {
+          this.tone({ duration: 0.72, gain: 0.065, frequency: root * 4, endFrequency: root * 6, pan, priority: 2 });
+          this.tone({ duration: 0.55, gain: 0.04, frequency: root * 6, delay: 0.16, pan, priority: 2 });
+        } else {
+          this.tone({ duration: kind === 'keeper-phase' ? 1.3 : 0.9, gain: 0.095, frequency: root, endFrequency: root * 0.75, attack: 0.08, pan, priority: 3 });
+          this.tone({ duration: 0.8, gain: 0.045, frequency: root * 2.5, endFrequency: root * 1.5, pan, priority: 2 }, 'triangle');
+        }
+        break;
+      }
       case 'lance':
         this.noise({ duration: 0.34, gain: 0.13, frequency: 1800, endFrequency: 450, attack: 0.018, pan, priority: 1 }, 'bandpass');
         this.tone({ duration: 0.19, gain: 0.055, frequency: 220, endFrequency: 900, pan, priority: 1 });
