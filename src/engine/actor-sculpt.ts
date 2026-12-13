@@ -81,7 +81,7 @@ function joints(p: RigProfile): JointSpec[] {
 interface Part { geometry: BufferGeometry; joint: number }
 
 /** Sculpt once per archetype. The visible surface, not the volume, reaches the GPU. */
-export function sculptRig(kind: ActorKind): SculptedRig {
+export function sculptRig(kind: ActorKind, omitPlayerWeapon = false): SculptedRig {
   const p = PROFILES[kind];
   const skeleton = joints(p);
   const parts: Part[] = [];
@@ -262,34 +262,36 @@ export function sculptRig(kind: ActorKind): SculptedRig {
     add(JOINT.root, robe);
   }
 
-  const weapon = volume([-0.48, -0.28, -0.20], [0.48, kind === 'acolyte' ? 1.6 : kind === 'boss' ? 1.5 : 1.25, 0.21], kind === 'player' ? 0.75 : 0.9);
-  if (kind === 'acolyte') {
-    weapon.box(0, 0.56, 0, 0.055, 1.65, 0.055, 4)
-      .box(0, 1.20, 0, 0.075, 0.4, 0.07, 2)
-      .fill((x, y, z) => Math.abs(z) < 0.04 && Math.abs(Math.hypot(x, y - 1.31) - 0.17) < 0.035 && y > 1.16, 2)
-      .ellipsoid(0, 1.31, 0, 0.045, 0.10, 0.045, 8);
-  } else if (kind === 'brute') {
-    weapon.box(0, 0.4, 0, 0.09, 1.22, 0.09, 4)
-      .box(0, 0.92, 0, 0.63, 0.28, 0.31, 1, 0.055)
-      .box(-0.28, 0.92, 0, 0.09, 0.32, 0.35, 2, 0.024)
-      .box(0.28, 0.92, 0, 0.09, 0.32, 0.35, 2, 0.024);
-  } else if (kind === 'boss') {
-    weapon.box(0, 0.54, 0, 0.075, 1.6, 0.075, 4)
-      .box(0, 1.23, 0, 0.09, 0.45, 0.09, 2)
-      .fill((x, y, z) => Math.abs(z) < 0.055 && y > 1.03 && y < 1.38 && Math.abs(x) < 0.32 - Math.abs(y - 1.16) * 0.65 && (Math.abs(x) > 0.13 || y > 1.23), 2)
-      .ellipsoid(0, 1.2, 0, 0.065, 0.14, 0.06, 7);
-  } else if (kind === 'stalker') {
-    weapon.box(0, 0.03, 0, 0.06, 0.24, 0.06, 4)
-      .fill((x, y, z) => y > 0.11 && y < 0.73 && Math.abs(z) < 0.022 && Math.abs(x - Math.sin((y - 0.1) * 2.6) * 0.11) < 0.06 * (1 - (y - 0.1) / 0.76), 6);
-  } else {
-    const length = kind === 'husk' ? 0.64 : 1.05;
-    weapon.box(0, 0.02, 0, 0.065, 0.29, 0.065, 4)
-      .box(0, 0.16, 0, kind === 'husk' ? 0.2 : 0.32, 0.045, 0.09, 2, 0.012)
-      .fill((x, y, z) => y > 0.17 && y < length && Math.abs(z) < 0.026 && Math.abs(x) < 0.085 * Math.min(1, (length - y) / 0.16), 6)
-      .box(0, 0.52, -0.026, 0.022, kind === 'husk' ? 0.2 : 0.59, 0.02, 1)
-      .ellipsoid(0, -0.14, 0, 0.055, 0.06, 0.04, 2);
+  if (!(kind === 'player' && omitPlayerWeapon)) {
+    const weapon = volume([-0.48, -0.28, -0.20], [0.48, kind === 'acolyte' ? 1.6 : kind === 'boss' ? 1.5 : 1.25, 0.21], kind === 'player' ? 0.75 : 0.9);
+    if (kind === 'acolyte') {
+      weapon.box(0, 0.56, 0, 0.055, 1.65, 0.055, 4)
+        .box(0, 1.20, 0, 0.075, 0.4, 0.07, 2)
+        .fill((x, y, z) => Math.abs(z) < 0.04 && Math.abs(Math.hypot(x, y - 1.31) - 0.17) < 0.035 && y > 1.16, 2)
+        .ellipsoid(0, 1.31, 0, 0.045, 0.10, 0.045, 8);
+    } else if (kind === 'brute') {
+      weapon.box(0, 0.4, 0, 0.09, 1.22, 0.09, 4)
+        .box(0, 0.92, 0, 0.63, 0.28, 0.31, 1, 0.055)
+        .box(-0.28, 0.92, 0, 0.09, 0.32, 0.35, 2, 0.024)
+        .box(0.28, 0.92, 0, 0.09, 0.32, 0.35, 2, 0.024);
+    } else if (kind === 'boss') {
+      weapon.box(0, 0.54, 0, 0.075, 1.6, 0.075, 4)
+        .box(0, 1.23, 0, 0.09, 0.45, 0.09, 2)
+        .fill((x, y, z) => Math.abs(z) < 0.055 && y > 1.03 && y < 1.38 && Math.abs(x) < 0.32 - Math.abs(y - 1.16) * 0.65 && (Math.abs(x) > 0.13 || y > 1.23), 2)
+        .ellipsoid(0, 1.2, 0, 0.065, 0.14, 0.06, 7);
+    } else if (kind === 'stalker') {
+      weapon.box(0, 0.03, 0, 0.06, 0.24, 0.06, 4)
+        .fill((x, y, z) => y > 0.11 && y < 0.73 && Math.abs(z) < 0.022 && Math.abs(x - Math.sin((y - 0.1) * 2.6) * 0.11) < 0.06 * (1 - (y - 0.1) / 0.76), 6);
+    } else {
+      const length = kind === 'husk' ? 0.64 : 1.05;
+      weapon.box(0, 0.02, 0, 0.065, 0.29, 0.065, 4)
+        .box(0, 0.16, 0, kind === 'husk' ? 0.2 : 0.32, 0.045, 0.09, 2, 0.012)
+        .fill((x, y, z) => y > 0.17 && y < length && Math.abs(z) < 0.026 && Math.abs(x) < 0.085 * Math.min(1, (length - y) / 0.16), 6)
+        .box(0, 0.52, -0.026, 0.022, kind === 'husk' ? 0.2 : 0.59, 0.02, 1)
+        .ellipsoid(0, -0.14, 0, 0.055, 0.06, 0.04, 2);
+    }
+    add(JOINT.weapon, weapon);
   }
-  add(JOINT.weapon, weapon);
   if (kind === 'stalker') {
     const claw = volume([-0.16, -0.43, -0.08], [0.16, 0.02, 0.16], 0.9);
     for (const x of [-0.075, 0, 0.075]) claw.fill((xx, y, z) => y < -0.07 && y > -0.37 && Math.abs(xx - x) < 0.018 && Math.abs(z - (0.055 - y * 0.15)) < 0.022, 6);

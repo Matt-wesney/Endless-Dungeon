@@ -172,6 +172,54 @@ try {
     renderer.setSettings({ quality: 'high', reducedMotion: false, cameraShake: 0, cameraZoom: 1 });
   }, chapters[1].save);
   await freezeCheck('05-archive-paused', 'Earned Chapter II checkpoint used as a controlled paused fixture; water, portal, practical lights and sculpture must all remain stationary.');
+  // Controlled weapon fixtures use the real item factory and equipment API; only
+  // placement and enemy setup are artificial. Inspect the actual held geometry and
+  // capture signature particles from genuine skill events, not mocked screenshots.
+  await page.evaluate(async () => {
+    const { engine, renderer } = window.__ED_DEV__;
+    const { createLegendaryWeapon } = await import('/src/game/legendary-weapons.ts');
+    engine.startNew(84021); engine.pause(); engine.state.enemies = [];
+    Object.assign(engine.state.player, { x: 0, z: 43, angle: Math.PI });
+    for (let i = 0; i < 7; i++) engine.state.player.inventory.push(createLegendaryWeapon(i, 12, 'visual-weapon-' + i));
+    renderer.setSettings({ quality: 'balanced', reducedMotion: false, cameraShake: 0, cameraZoom: 1.25 });
+  });
+  await rendered(2);
+  for (const [index, id] of ['bellrender', 'drowned-fang', 'furnaceheart', 'marrows-due', 'thornwake', 'starless-verdict', 'crownfall'].entries()) {
+    await page.evaluate(index => {
+      const { engine } = window.__ED_DEV__;
+      if (!engine.equipItem('visual-weapon-' + index)) throw Error('Equipment swap failed');
+    }, index);
+    await rendered(2);
+    const held = await page.evaluate(id => {
+      const { renderer } = window.__ED_DEV__;
+      const actor = renderer.scene.getObjectByName('actor-player');
+      const weapon = actor?.getObjectByName('held-legendary-' + id);
+      return { identity: weapon?.name, joint: weapon?.parent?.name, heldCount: actor?.getObjectsByProperty('isMesh', true).length,
+        emissive: weapon?.geometry?.getAttribute('surfaceParams')?.array.some((value, i) => i % 3 === 2 && value > 1) };
+    }, id);
+    assert.equal(held.identity, 'held-legendary-' + id);
+    assert.equal(held.joint, 'weapon'); assert.equal(held.heldCount, 2); assert.equal(held.emissive, true);
+    // Two representative silhouettes at the game camera; every identity is structurally inspected.
+    if (index === 0 || index === 6) await capture('06-weapon-' + id, 'Controlled equipped legendary blade at the supported gameplay zoom.');
+  }
+  await record('All seven live legendary meshes bind to the weapon joint with one body and one emissive blade');
+  await page.evaluate(() => {
+    const { engine, renderer } = window.__ED_DEV__;
+    const p = engine.state.player;
+    engine.resume();
+    engine.tick(1 / 60, { moveX: 0, moveZ: 0, aimX: p.x, aimZ: p.z - 1, attack: false, lance: false, nova: true, dodge: false, potion: false, interact: false });
+    for (const event of engine.drainEvents()) renderer.handleEvent(event);
+    engine.pause();
+  });
+  await freezeCheck('07-crownfall-signature', 'Actual Crownfall Nova contact and signature particles from a controlled equipped weapon, frozen on contact.');
+  await page.evaluate(() => {
+    const { engine, renderer } = window.__ED_DEV__;
+    if (!engine.equipItem('warden-blade')) throw Error('Ordinary weapon restore failed');
+    renderer.setSettings({ quality: 'low', reducedMotion: true, cameraShake: 0, cameraZoom: 1 });
+  });
+  await rendered(2);
+  assert.equal(await page.evaluate(() => window.__ED_DEV__.renderer.scene.getObjectByName('actor-player').getObjectsByProperty('isMesh', true).length), 1);
+  await record('Restoring ordinary equipment removes the held mesh without leaving duplicate actor geometry');
   assert.deepEqual(report.errors, [], 'No runtime or WebGL shader errors');
   report.passed = true;
 } catch (error) {

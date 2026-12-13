@@ -92,8 +92,9 @@ export const SAVE_VERSION = 2;
 export const MAX_GROUND_ITEMS = 96;
 export const MAX_GROUND_GOLD = 64;
 export const MAX_GROUND_FLASKS = 12;
-// One reserved item slot guarantees that the chapter boss can always leave its unique reward.
-export const MAX_LOOT_DROPS = MAX_GROUND_ITEMS + 1 + MAX_GROUND_GOLD + MAX_GROUND_FLASKS;
+// Two reserved item slots guarantee both unique boss rewards, even on a full floor.
+export const BOSS_REWARD_SLOTS = 2;
+export const MAX_LOOT_DROPS = MAX_GROUND_ITEMS + BOSS_REWARD_SLOTS + MAX_GROUND_GOLD + MAX_GROUND_FLASKS;
 
 export const RELIC_POWERS: readonly RelicPower[] = [
   { id: 'nova-echo', name: 'Echo of the First Flame', skill: 'nova', description: 'Cinder Nova echoes at its original position after 0.7 seconds, dealing 50% of its damage in 80% of its radius. The echo costs no ember.' },

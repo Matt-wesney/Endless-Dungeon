@@ -194,6 +194,8 @@ kbd { font: 600 11px var(--ed-sans); }
 .ed-skill-cooldown { position: absolute; inset: 0; transform: scaleY(0); transform-origin: bottom; background: #050b0cd9; }
 .ed-skill-seconds { position: absolute; z-index: 2; inset: 7px 0 auto; font: 400 24px var(--ed-serif); color: #f3dfb5; text-shadow: 0 1px 4px #000; }
 .ed-skill-unavailable .ed-skill-icon { opacity: .35; }
+.ed-skill-legendary { outline: 1px solid #ed995b; outline-offset: -2px; }
+.ed-skill-tooltip > .ed-skill-power { color: #f1c58c; border-top: 1px solid #ad895a66; padding-top: 8px; }
 .ed-flask-count { position: absolute; top: 4px; right: 5px; font-size: 11px; font-weight: 600; color: #f1ddac; }
 .ed-skill-tooltip { display: none; position: absolute; bottom: calc(100% + 14px); left: 50%; transform: translateX(-50%); width: 235px; text-align: left; padding: 16px; background: #19231ff5; border-top: 2px solid #ad895a; color: #d1d9c4; box-shadow: 0 8px 25px #0007; pointer-events: none; }
 .ed-skill-slot:hover .ed-skill-tooltip, .ed-skill-slot:focus-visible .ed-skill-tooltip { display: grid; gap: 8px; }

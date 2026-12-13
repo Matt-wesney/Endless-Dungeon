@@ -5,6 +5,7 @@ import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvag
 import { decodeSave, encodeSave } from './save';
 import { inCombatFootprint } from './combat-footprint';
 import { availablePotionPool, equippedPotion, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_DROP_CHANCE, rollLegendaryPotion } from './legendary-potions';
+import { cleaveFootprint, createLegendaryWeapon, eliteLegendaryRoll, equippedLegendaryWeapon } from './legendary-weapons';
 import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
 import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
@@ -42,7 +43,7 @@ export class GameEngine {
   private moveTarget: Vec2 | null = null;
   private dodgeVector: Vec2 = { x: 0, z: -1 };
   private pendingCleave: { delay: number; angle: number } | null = null;
-  private echoes: { x: number; z: number; delay: number; radius: number; damage: number }[] = [];
+  private echoes: { x: number; z: number; delay: number; radius: number; damage: number; color: number }[] = [];
   private trailPatches = 0;
   private trailDistance = 0;
   private interactHeld = false;
@@ -195,7 +196,7 @@ export class GameEngine {
     for (const echo of this.echoes) {
       echo.delay -= dt;
       if (echo.delay <= 0) {
-        this.novaBurst(echo, echo.radius, echo.damage, 0.35);
+        this.novaBurst(echo, echo.radius, echo.damage, 0.35, echo.color);
         this.emit({ type: 'relic', kind: 'nova-echo', x: echo.x, z: echo.z, text: 'The first flame answers.' });
       }
     }
@@ -262,14 +263,27 @@ export class GameEngine {
 
   private resolveCleave(angle: number): void {
     const player = this.state.player;
-    const slash = this.effect('slash', player, 2.55, 0.24, 0xecc48a, { angle, arc: 2.3 });
+    const weapon = equippedLegendaryWeapon(player);
+    const bonus = weapon?.skill === 'attack' ? weapon.bonus : undefined;
+    const footprint = cleaveFootprint(player);
+    const slash = this.effect('slash', player, footprint.radius, 0.24, weapon?.color ?? 0xecc48a, { angle, arc: footprint.arc });
+    let dealt = 0;
     for (const enemy of this.state.enemies) {
       if (enemy.hp <= 0) continue;
       if (!inCombatFootprint(this.state.world, slash, enemy, enemy.radius)) continue;
-      this.damageEnemy(enemy, player.damage, 'attack');
+      dealt += this.damageEnemy(enemy, player.damage, 'attack');
       player.mana = Math.min(player.maxMana, player.mana + 3);
-      if (!enemy.boss) enemy.stun = Math.max(enemy.stun, 0.11);
+      if (!enemy.boss) {
+        const strong = bonus?.stun !== undefined && (enemy.legendaryStaggerCooldown ?? 0) <= 0;
+        enemy.stun = Math.max(enemy.stun, strong ? bonus!.stun! : 0.11);
+        if (strong) enemy.legendaryStaggerCooldown = bonus!.staggerCooldown ?? 1.5;
+      }
     }
+    if (bonus?.lifesteal && dealt > 0) {
+      const heal = Math.min(15, player.maxHp - player.hp, Math.round(dealt * bonus.lifesteal));
+      if (heal > 0) { player.hp += heal; this.effect('heal', player, 0.85, 0.4, weapon!.color); }
+    }
+    if (weapon?.skill === 'attack') this.emit({ type: 'weapon', kind: weapon.id, x: player.x, z: player.z, angle });
   }
 
   private castLance(): void {
@@ -280,11 +294,15 @@ export class GameEngine {
     this.pendingCleave = null;
     player.mana -= 15; player.cooldowns.lance = skillCooldown(player, 'lance'); player.attackTimer = 0.25;
     player.lastAction = 'lance';
-    const damage = player.damage * 1.75 * (1 + (player.talents.conflagration ?? 0) * 0.12);
+    const weapon = equippedLegendaryWeapon(player);
+    const bonus = weapon?.skill === 'lance' ? weapon.bonus : undefined;
+    const damage = player.damage * 1.75 * (1 + (player.talents.conflagration ?? 0) * 0.12) * (bonus?.damage ?? 1);
     const chained = hasRelicPower(player, 'lance-chain');
-    const projectile = this.spawnProjectile(player, player.angle, 20, damage, false, 'ember', chained ? 4 : 3);
+    const projectile = this.spawnProjectile(player, player.angle, 20 * (bonus?.speed ?? 1), damage, false, 'ember', (chained ? 4 : 3) + (bonus?.pierce ?? 0));
+    if (weapon) projectile.color = weapon.color;
     projectile.bouncesRemaining = chained ? 1 : 0;
     this.emit({ type: 'cast', kind: 'lance', x: player.x, z: player.z });
+    if (weapon?.skill === 'lance') this.emit({ type: 'weapon', kind: weapon.id, x: player.x, z: player.z, angle: player.angle });
   }
 
   private castNova(): void {
@@ -294,11 +312,14 @@ export class GameEngine {
     player.mana -= 28; player.cooldowns.nova = skillCooldown(player, 'nova'); player.attackTimer = 0.36;
     player.lastAction = 'nova';
     const rank = player.talents.conflagration ?? 0;
-    const radius = 4.2 + rank * 0.25;
-    const damage = player.damage * 1.8 * (1 + rank * 0.12);
-    this.novaBurst(player, radius, damage, 0.85);
-    if (hasRelicPower(player, 'nova-echo')) this.echoes.push({ x: player.x, z: player.z, delay: 0.7, radius: radius * 0.8, damage: damage * 0.5 });
-    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z });
+    const weapon = equippedLegendaryWeapon(player);
+    const bonus = weapon?.skill === 'nova' ? weapon.bonus : undefined;
+    const radius = 4.2 + rank * 0.25 + (bonus?.radius ?? 0);
+    const damage = player.damage * 1.8 * (1 + rank * 0.12) * (bonus?.damage ?? 1);
+    this.novaBurst(player, radius, damage, 0.85, weapon?.color);
+    if (hasRelicPower(player, 'nova-echo')) this.echoes.push({ x: player.x, z: player.z, delay: 0.7, radius: radius * 0.8, damage: damage * 0.5, color: weapon?.color ?? 0xffbd73 });
+    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z, weaponId: weapon?.id });
+    if (weapon?.skill === 'nova') this.emit({ type: 'weapon', kind: weapon.id, x: player.x, z: player.z });
   }
 
   private novaBurst(point: Vec2, radius: number, damage: number, stun: number, color = 0xffbd73, kind = 'nova'): number {
@@ -405,6 +426,7 @@ export class GameEngine {
       enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
       enemy.windup = Math.max(0, enemy.windup - dt);
       enemy.stun = Math.max(0, enemy.stun - dt);
+      if (enemy.legendaryStaggerCooldown) enemy.legendaryStaggerCooldown = Math.max(0, enemy.legendaryStaggerCooldown - dt);
       if (enemy.stun > 0) {
         // Strong stagger interrupts a committed charge; it must not resume without
         // a fresh tell when the stun pose ends. Light sword flinches retain recovery.
@@ -690,8 +712,8 @@ export class GameEngine {
   }
 
 
-  private damageEnemy(enemy: Enemy, raw: number, kind: string): void {
-    if (this.state.phase !== 'playing' || enemy.hp <= 0) return;
+  private damageEnemy(enemy: Enemy, raw: number, kind: string): number {
+    if (this.state.phase !== 'playing' || enemy.hp <= 0) return 0;
     const critical = this.random.chance(this.state.player.critChance);
     const damage = Math.round(raw * (critical ? 1.65 : 1));
     const dealt = Math.min(enemy.hp, damage);
@@ -700,6 +722,7 @@ export class GameEngine {
     this.state.stats.damageDealt += dealt;
     this.emit({ type: 'hit', x: enemy.x, z: enemy.z, amount: damage, critical, kind });
     if (enemy.hp <= 0) this.enemyKilled(enemy);
+    return dealt;
   }
 
   private damagePlayer(raw: number, kind: string): void {
@@ -739,6 +762,14 @@ export class GameEngine {
       const item = rollItem(this.random, state.chapter, player.level, `relic-${state.seed}-${id}`, enemy.boss);
       const point = nearestWalkable(state.world, { x: enemy.x - 0.4, z: enemy.z + 0.25 }, 0.18) ?? { x: enemy.x, z: enemy.z };
       state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
+    }
+    // The ordinary drop (including the existing boss relic) is never replaced.
+    // An elite can leave an additional weapon only within the ordinary floor budget.
+    if (enemy.boss || (enemy.elite && state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS && eliteLegendaryRoll(state.seed, state.chapter, enemy.id))) {
+      const id = this.nextId++;
+      const item = createLegendaryWeapon(state.chapter, player.level, `weapon-${state.seed}-${id}`);
+      const point = nearestWalkable(state.world, { x: enemy.x + 0.65, z: enemy.z - 0.5 }, 0.18) ?? { x: enemy.x, z: enemy.z };
+      state.loot.push({ id, kind: 'item', ...point, item, amount: 1, ...(enemy.boss ? { bossWeapon: true as const } : {}) });
     }
     if (!enemy.boss && state.loot.filter(drop => drop.kind === 'flask').length < MAX_GROUND_FLASKS && this.random.chance(0.09)) {
       const point = nearestWalkable(state.world, { x: enemy.x, z: enemy.z - 0.4 }, 0.18) ?? { x: enemy.x, z: enemy.z };
@@ -798,6 +829,7 @@ export class GameEngine {
     const preferred = new Set(priority.map(drop => drop.id));
     const ordered = priority.length ? [...priority, ...this.state.loot.filter(drop => !preferred.has(drop.id))] : this.state.loot;
     let collectedFlask = false;
+    let collectedWeapon = false;
     this.state.loot = ordered.filter(drop => {
       if (!close(drop)) return true;
       if (drop.kind === 'gold') {
@@ -809,17 +841,25 @@ export class GameEngine {
         this.emit({ type: 'pickup', kind: 'flask', text: 'Restorative flask replenished', x: drop.x, z: drop.z });
       } else if (drop.item) {
         if (player.inventory.length >= INVENTORY_CAPACITY) { this.toast('Your pack is full. Salvage an unequipped item to make room.', 'full-pack', 5); return true; }
-        player.inventory.push(drop.item); this.state.stats.itemsFound++;
-        // A flask changes F's behavior; never silently activate one on pickup.
-        if (!player.equipment[drop.item.slot] && !getLegendaryPotion(drop.item.power)) { player.equipment[drop.item.slot] = drop.item; deriveStats(player); }
+        this.receiveItem(drop.item, drop);
         if (getLegendaryPotion(drop.item.power)) collectedFlask = true;
-        this.emit({ type: 'pickup', kind: 'item', text: drop.item.name, color: RARITY_COLORS[drop.item.rarity], x: drop.x, z: drop.z,
-          ...(drop.item.power ? { itemPower: drop.item.power } : {}) });
+        if (drop.item.legendaryWeaponId) collectedWeapon = true;
       }
       return false;
     });
     // Save after the full filter, never while an item exists both on the floor and in the pack.
     if (collectedFlask) this.emit({ type: 'save', kind: 'legendary-flask' });
+    if (collectedWeapon) this.emit({ type: 'save', kind: 'legendary-weapon' });
+  }
+
+  private receiveItem(item: import('./types').Item, point: Vec2): void {
+    const player = this.state.player;
+    player.inventory.push(item); this.state.stats.itemsFound++;
+    // A flask changes F; never silently equip one. Gate recovery uses this same
+    // helper, with its save emitted only after the ground item has been removed.
+    if (!player.equipment[item.slot] && !getLegendaryPotion(item.power)) { player.equipment[item.slot] = item; deriveStats(player); }
+    this.emit({ type: 'pickup', kind: 'item', text: item.name, color: RARITY_COLORS[item.rarity], x: point.x, z: point.z,
+      weaponId: item.legendaryWeaponId, ...(item.power ? { itemPower: item.power } : {}) });
   }
 
   private interact(): void {
@@ -854,6 +894,13 @@ export class GameEngine {
       return;
     }
     if (prompt.kind === 'exit') {
+      // Recover the unique keeper reward even after a distant ranged kill.
+      // The shared interaction prompt has already checked pack capacity.
+      const reward = state.loot.find(drop => drop.bossWeapon && drop.item);
+      if (reward?.item) {
+        this.receiveItem(reward.item, player);
+        state.loot = state.loot.filter(drop => drop.id !== reward.id);
+      }
       state.stats.chaptersCleared = Math.max(state.stats.chaptersCleared, state.chapter + 1);
       state.phase = state.chapter === 6 ? 'victory' : 'chapter-complete';
       state.projectiles = []; state.effects = []; this.pendingActions = []; this.playerPath = []; this.echoes = [];
@@ -918,7 +965,7 @@ export class GameEngine {
     for (const key of Object.keys(state.player.cooldowns) as SkillId[]) state.player.cooldowns[key] = 0;
     for (const enemy of state.enemies) {
       enemy.x = enemy.spawnX; enemy.z = enemy.spawnZ; enemy.hp = enemy.maxHp;
-      enemy.windup = 0; enemy.attackTimer = 0; enemy.hurtTimer = 0; enemy.stun = 0;
+      enemy.windup = 0; enemy.attackTimer = 0; enemy.hurtTimer = 0; enemy.stun = 0; enemy.legendaryStaggerCooldown = 0;
       enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.mode = 'idle';
     }
     this.toast('Returned to the last bound ward. Your progress is intact.', 'checkpoint');
@@ -932,6 +979,8 @@ export class GameEngine {
     if (!item || player.equipment[item.slot]?.id === item.id) return false;
     const blocked = potionEquipBlockedReason(player, item);
     if (blocked) { this.toast(blocked, 'flask-recovery'); return false; }
+    // A weapon swap cannot retroactively change a cleave already in windup.
+    if (item.slot === 'weapon') this.pendingCleave = null;
     player.equipment[item.slot] = item;
     deriveStats(player);
     this.emit({ type: 'toast', text: `${item.name} equipped`, color: RARITY_COLORS[item.rarity] });
