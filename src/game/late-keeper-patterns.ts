@@ -1,6 +1,6 @@
 import { distance, TAU } from '../core/math';
 import { hasLineOfSight, nearestWalkable } from '../core/navigation';
-import type { Vec2, WorldLayout } from './types';
+import type { Enemy, Vec2, WorldLayout } from './types';
 
 export type LateKeeperChapter = 3 | 4 | 5 | 6;
 interface Strike { kind: 'area'; point: Vec2; radius: number; innerRadius: number; angle: number; arc: number; delay: number; damageScale: number; linger: number }
@@ -17,6 +17,26 @@ export function lateKeeperPhase(chapter: LateKeeperChapter, fraction: number): n
 
 export function isLateKeeperChapter(chapter: number): chapter is LateKeeperChapter {
   return Number.isInteger(chapter) && chapter >= 3 && chapter <= 6;
+}
+
+export const KEEPER_TRANSITION_SECONDS = 1.8;
+
+/** A chapter-IV acolyte created without an authored encounter is a witness.
+ * This identity already survives the checkpoint's encounterId convention. */
+export function isOssuaryWitness(chapter: number, enemy: Pick<Enemy, 'kind' | 'encounterId'>): boolean {
+  return chapter === 3 && enemy.kind === 'acolyte' && !enemy.encounterId;
+}
+
+/** The HUD describes real simulation state, never just the absence of a tell. */
+export function lateKeeperStatus(enemy: Pick<Enemy, 'phase' | 'intent' | 'windup' | 'mode' | 'cooldown' | 'keeperTransition'>): string {
+  const phase = ['I', 'II', 'III'][enemy.phase - 1] ?? 'I';
+  const label = enemy.keeperTransition && enemy.cooldown > 0 ? 'Seal breaking'
+    : enemy.mode === 'stunned' ? 'Staggered'
+    : enemy.intent && (enemy.windup > 0 || enemy.mode === 'attack') ? enemy.intent
+    : enemy.intent && enemy.cooldown > 0 ? 'Recovery'
+    : enemy.mode === 'move' ? 'Pursuing'
+    : 'Awaiting challenger';
+  return 'Phase ' + phase + ' · ' + label;
 }
 
 const NAMES: Record<LateKeeperChapter, readonly [string, string, string]> = {

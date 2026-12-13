@@ -3,14 +3,14 @@ import test from 'node:test';
 import { inCombatFootprint } from '../src/game/combat-footprint';
 import { isWalkable } from '../src/core/navigation';
 import { GameEngine } from '../src/game/engine';
-import { isLateKeeperChapter, lateKeeperPhase, planLateKeeper } from '../src/game/late-keeper-patterns';
+import { isLateKeeperChapter, lateKeeperPhase, lateKeeperStatus, planLateKeeper } from '../src/game/late-keeper-patterns';
 import { EMPTY_INPUT, type Enemy, type GameState, type Vec2 } from '../src/game/types';
 import { createWorld } from '../src/game/world';
 
 const advance = (game: GameEngine, seconds: number): void => {
   for (let i = 0; i < Math.round(seconds * 60); i++) game.tick(1 / 60, { ...EMPTY_INPUT });
 };
-function encounter(chapter: number): { game: GameEngine; boss: Enemy; state: GameState } {
+function encounter(chapter: number): { game: GameEngine; boss: Enemy; state: GameState; spare: Enemy } {
   const game = new GameEngine(71931);
   game.startNew();
   // Controlled fixture jumps through chapter boundaries, then binds real wards.
@@ -19,6 +19,8 @@ function encounter(chapter: number): { game: GameEngine; boss: Enemy; state: Gam
     assert.equal(game.advanceChapter(), true);
   }
   const state = game.state;
+  const spare = state.enemies[0]!;
+  assert.ok(spare && !spare.boss);
   state.enemies = [];
   for (const shrine of state.world.shrines) {
     state.player.x = shrine.x; state.player.z = shrine.z + 1;
@@ -29,7 +31,7 @@ function encounter(chapter: number): { game: GameEngine; boss: Enemy; state: Gam
   assert.ok(boss, 'all three real wards must awaken their keeper');
   Object.assign(state.player, { x: boss.x, z: boss.z + 3, invulnerable: 0 });
   boss.cooldown = 0; state.effects = []; game.drainEvents();
-  return { game, boss, state };
+  return { game, boss, state, spare };
 }
 
 test('all twelve late keeper patterns are deterministic, bounded, committed and have a recovery interval', () => {
@@ -130,32 +132,106 @@ test('Starfall warning covers its straight charge, and an obstructed route uses 
   assert.equal(blocked.actions[0]!.kind, 'fan');
 });
 
-test('Hollow King thresholds clear old threats and reset intent; final phase has a third committed warning', () => {
-  const { game, boss, state } = encounter(6);
+test('Hollow King crosses both thresholds under a real Nova without skipping a surviving phase', () => {
+  const { game, boss, state, spare } = encounter(6);
   assert.equal(lateKeeperPhase(6, 0.651), 1);
   assert.equal(lateKeeperPhase(6, 0.65), 2);
   assert.equal(lateKeeperPhase(6, 0.30), 3);
-  advance(game, 0.05);
-  assert.ok(state.effects.some(effect => effect.hostile));
-  boss.hp = boss.maxHp * 0.64; boss.windup = 0; boss.attackTimer = 0;
-  advance(game, 0.05);
-  assert.equal(boss.phase, 2);
-  assert.equal(boss.pattern, 0); assert.equal(boss.intent, undefined);
-  assert.ok(state.effects.every(effect => !effect.hostile));
-  assert.ok(boss.cooldown > 1.6);
-  boss.hp = boss.maxHp * 0.29;
-  advance(game, 0.05);
-  assert.equal(boss.phase, 3);
-  boss.cooldown = 0;
+  // A genuine unrelated enemy and its live hazards must survive the phase transition.
+  spare.cooldown = 100;
+  state.enemies.push(spare);
+  const unrelated = { id: 900001, kind: 'telegraph' as const, x: spare.x, z: spare.z, radius: 1, innerRadius: 0,
+    angle: 0, arc: Math.PI * 2, duration: 30, remaining: 30, delay: 20, hostile: true, damage: 1,
+    color: 0xffddcc, sourceId: spare.id, pulse: 0, interval: 0, triggered: false };
+  state.effects.push(unrelated);
+  state.projectiles.push({ id: 900002, kind: 'star', x: spare.x, z: spare.z, vx: 0, vz: 0,
+    radius: 0.12, life: 30, damage: 1, hostile: true, sourceId: spare.id, pierce: 1, hitIds: [], color: 0xffddcc });
+  state.player.invulnerable = 25; // Controlled health safety, not a balance claim.
   advance(game, 0.05);
   assert.equal(boss.intent, 'Crown’s Edict');
-  assert.equal(state.effects.filter(effect => effect.hostile && effect.damage > 0).length, 3);
+  assert.ok(boss.windup > 0);
+  // Controlled burst strength; actual Nova and damage path, no mutation of boss timers or HP.
+  state.player.damage = boss.maxHp * 0.43; state.player.critChance = 0;
+  game.tick(1 / 60, { ...EMPTY_INPUT, nova: true, aimX: boss.x, aimZ: boss.z });
+  assert.ok(boss.hp > 0 && boss.hp < boss.maxHp * 0.30);
+  assert.equal(boss.phase, 1, 'a committed tell is not cut off');
+  const waitForPhase = (phase: number): void => {
+    for (let i = 0; i < 360 && boss.phase < phase; i++) advance(game, 1 / 60);
+    assert.equal(boss.phase, phase);
+  };
+  waitForPhase(2);
+  assert.equal(boss.pattern, 0); assert.equal(boss.intent, undefined);
+  assert.equal(lateKeeperStatus(boss), 'Phase II · Seal breaking');
+  assert.ok(state.effects.every(effect => !effect.hostile || effect.sourceId !== boss.id));
+  assert.ok(state.effects.some(effect => effect.id === unrelated.id));
+  assert.ok(state.projectiles.some(projectile => projectile.id === 900002));
+  assert.ok(boss.cooldown > 1.75);
+  const position = { x: boss.x, z: boss.z };
+  advance(game, 1.5);
+  assert.deepEqual({ x: boss.x, z: boss.z }, position);
+  assert.equal(boss.phase, 2); assert.equal(boss.pattern, 0);
+  advance(game, 0.5);
+  assert.equal(boss.phase, 2);
+  assert.equal(boss.intent, 'Crown’s Edict');
+  assert.equal(boss.pattern, 1);
+  assert.ok(boss.windup > 0);
+  waitForPhase(3);
+  assert.equal(lateKeeperStatus(boss), 'Phase III · Seal breaking');
+  assert.equal(boss.pattern, 0);
+  advance(game, 1.9);
+  assert.equal(boss.intent, 'Crown’s Edict');
+  assert.equal(state.effects.filter(effect => effect.hostile && effect.sourceId === boss.id && effect.damage > 0).length, 3);
   const serialized = game.serialize();
   const restored = new GameEngine(5);
   assert.equal(restored.loadSave(serialized), true);
   const restoredBoss = restored.state.enemies.find(enemy => enemy.boss)!;
   assert.equal(restoredBoss.phase, 1); assert.equal(restoredBoss.intent, undefined);
   assert.deepEqual(restored.state.effects, []);
+});
+
+test('late keeper status distinguishes pursuit, actual recovery, waiting, intent and transition', () => {
+  const { game, boss, state } = encounter(6);
+  assert.equal(lateKeeperStatus(boss), 'Phase I · Awaiting challenger');
+  advance(game, 0.05);
+  assert.equal(lateKeeperStatus(boss), 'Phase I · Crown’s Edict');
+  state.player.invulnerable = 20;
+  advance(game, 2.4);
+  assert.equal(lateKeeperStatus(boss), 'Phase I · Recovery');
+  // Move outside the arena, and let the real remaining cooldown expire.
+  Object.assign(state.player, state.world.spawn);
+  advance(game, 2.0);
+  assert.ok(boss.cooldown <= 0);
+  assert.ok(!lateKeeperStatus(boss).includes('Recovery'));
+  assert.match(lateKeeperStatus(boss), /Pursuing|Awaiting challenger/);
+});
+
+test('Ossuary witnesses cannot be farmed for rewards, including after checkpoint restore', () => {
+  const { game, boss, state } = encounter(3);
+  state.player.invulnerable = 20;
+  advance(game, 1.3);
+  const witnesses = state.enemies.filter(enemy => enemy.name === 'Ossuary Witness');
+  assert.equal(witnesses.length, 2);
+  const restored = new GameEngine(1);
+  assert.equal(restored.loadSave(game.serialize()), true);
+  for (const targetGame of [game, restored]) {
+    const current = targetGame.state;
+    const keeper = current.enemies.find(enemy => enemy.boss)!;
+    const summoned = current.enemies.filter(enemy => enemy.name === 'Ossuary Witness');
+    assert.equal(summoned.length, 2);
+    const player = current.player;
+    // Place the player in Nova range and lower fixture HP; use real Nova to kill.
+    Object.assign(player, { x: keeper.x, z: keeper.z, mana: player.maxMana, hp: 40, invulnerable: 20 });
+    player.talents.mercy = 1;
+    for (const witness of summoned) witness.hp = 1;
+    const before = { xp: player.xp, gold: player.gold, level: player.level, hp: player.hp,
+      kills: current.stats.kills, items: player.inventory.length, loot: current.loot.length };
+    targetGame.tick(1 / 60, { ...EMPTY_INPUT, nova: true, aimX: keeper.x, aimZ: keeper.z });
+    assert.ok(current.enemies.every(enemy => enemy.name !== 'Ossuary Witness'));
+    assert.deepEqual({ xp: player.xp, gold: player.gold, level: player.level, hp: player.hp,
+      kills: current.stats.kills, items: player.inventory.length, loot: current.loot.length }, before);
+    assert.ok(keeper.hp > 0);
+  }
+  assert.ok(boss.hp > 0);
 });
 
 test('late keeper cannot cast through distant rooms and death clears committed actions', () => {

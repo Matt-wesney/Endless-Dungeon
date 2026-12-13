@@ -9,7 +9,7 @@ import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, It
 import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
 import { getFlaskRefillPrompt, getInteraction } from './interaction';
-import { isLateKeeperChapter, lateKeeperPhase, planLateKeeper } from './late-keeper-patterns';
+import { isLateKeeperChapter, isOssuaryWitness, KEEPER_TRANSITION_SECONDS, lateKeeperPhase, planLateKeeper } from './late-keeper-patterns';
 
 const STEP = 1 / 60;
 const ENEMY_BASE = {
@@ -543,7 +543,7 @@ export class GameEngine {
   }
 
   private livingWitnesses(): number {
-    return this.state.enemies.filter(enemy => enemy.kind === 'acolyte' && !enemy.encounterId && enemy.hp > 0).length;
+    return this.state.enemies.filter(enemy => isOssuaryWitness(this.state.chapter, enemy) && enemy.hp > 0).length;
   }
 
   private updateBoss(enemy: Enemy, d: number, dt: number): void {
@@ -551,10 +551,22 @@ export class GameEngine {
     const chapter = this.state.chapter;
     const late = isLateKeeperChapter(chapter);
     if (late) {
-      const nextPhase = lateKeeperPhase(chapter, enemy.hp / enemy.maxHp);
-      if (nextPhase > enemy.phase) {
+      // Phase changes occur at an action boundary, not by cancelling a
+      // currently committed windup or charge. Damage still resolves normally.
+      if (enemy.keeperTransition) {
+        if (enemy.cooldown > 0) { enemy.mode = 'idle'; return; }
+        enemy.keeperTransition = false;
+      }
+      const targetPhase = lateKeeperPhase(chapter, enemy.hp / enemy.maxHp);
+      // A surviving King crossing both thresholds gets the intermediate
+      // transition and at least one phase-II pattern before phase III.
+      // Lethal damage always wins; there are no invisible HP gates.
+      const needsIntermediatePattern = chapter === 6 && enemy.phase === 2 && enemy.pattern === 0;
+      if (targetPhase > enemy.phase && !needsIntermediatePattern) {
+        const nextPhase = enemy.phase + 1;
         enemy.phase = nextPhase; enemy.pattern = 0; enemy.intent = undefined;
-        enemy.windup = 0; enemy.cooldown = 1.8; enemy.mode = 'idle';
+        enemy.windup = 0; enemy.attackTimer = 0; enemy.cooldown = KEEPER_TRANSITION_SECONDS;
+        enemy.keeperTransition = true; enemy.mode = 'idle';
         // Give a clean phase-transition interval; unrelated enemies and their
         // projectiles remain genuine threats.
         this.pendingActions = this.pendingActions.filter(action => action.sourceId !== enemy.id);
@@ -767,9 +779,13 @@ export class GameEngine {
 
   private enemyKilled(enemy: Enemy): void {
     const state = this.state; const player = state.player;
-    state.stats.kills++;
     this.navigation.delete(enemy.id); this.charges.delete(enemy.id); this.alerted.delete(enemy.id);
     this.emit({ type: 'kill', x: enemy.x, z: enemy.z, kind: enemy.kind });
+    // Witnesses can return on checkpoint recovery, so they are encounter
+    // pressure rather than renewable progression: no XP, loot, gold, mercy
+    // healing or recorded reward-bearing kill. Their removal still resolves.
+    if (isOssuaryWitness(state.chapter, enemy)) return;
+    state.stats.kills++;
     player.hp = Math.min(player.maxHp, player.hp + (player.talents.mercy ?? 0) * 2);
     this.awardExperience(Math.round(ENEMY_BASE[enemy.kind].xp * (1 + state.chapter * 0.15) * (enemy.elite ? 1.6 : 1)));
     const gold = enemy.boss ? 90 + state.chapter * 30 : this.random.int(3, 9) + state.chapter * 2;
@@ -967,7 +983,7 @@ export class GameEngine {
     for (const enemy of state.enemies) {
       enemy.x = enemy.spawnX; enemy.z = enemy.spawnZ; enemy.hp = enemy.maxHp;
       enemy.windup = 0; enemy.attackTimer = 0; enemy.hurtTimer = 0; enemy.stun = 0;
-      enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.intent = undefined; enemy.mode = 'idle';
+      enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.intent = undefined; enemy.keeperTransition = false; enemy.mode = 'idle';
     }
     this.toast('Returned to the last bound ward. Your progress is intact.', 'checkpoint');
     this.updateDiscovery();
@@ -1086,9 +1102,7 @@ export class GameEngine {
     this.nextId = saved.nextId;
     this.random = new Random(saved.rngState);
     candidate.enemies = saved.enemies.map(enemy => this.createEnemy(enemy.kind, { x: enemy.x, z: enemy.z }, enemy.elite, enemy.id, enemy.encounterId));
-    if (saved.chapter === 3) for (const enemy of candidate.enemies) {
-      if (enemy.kind === 'acolyte' && !enemy.encounterId) enemy.name = 'Ossuary Witness';
-    }
+    for (const enemy of candidate.enemies) if (isOssuaryWitness(saved.chapter, enemy)) enemy.name = 'Ossuary Witness';
     // Restored encounters receive fresh, fair windups without consuming the saved future random stream.
     for (const enemy of candidate.enemies) enemy.cooldown = 1.5;
     this.random.state = saved.rngState;

@@ -104,6 +104,8 @@ export interface Enemy extends Actor {
   spawnX: number; spawnZ: number; phase: number; pattern: number;
   /** Transient, authoritative name of the committed keeper action. */
   intent?: string;
+  /** True during the stationary, preparation-free phase transition. */
+  keeperTransition?: boolean;
   mode: 'idle' | 'move' | 'windup' | 'attack' | 'stunned';
   encounterId?: string;
 }
