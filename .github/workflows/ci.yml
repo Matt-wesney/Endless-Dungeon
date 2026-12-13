@@ -105,10 +105,18 @@ jobs:
             name: Combat footprints, materials, and paused rendering
             command: npm run test:visual
             timeout: 20
-          - suite: production
-            name: Seven-chapter production review
-            command: npm run test:production
+          - suite: production-opening
+            name: Production opening and reliquary review
+            command: npm run test:production -- --shard=opening
             timeout: 40
+          - suite: production-chapters
+            name: Seven-chapter production review
+            command: npm run test:production -- --shard=chapters
+            timeout: 40
+          - suite: production-finale
+            name: Production Bellkeeper and victory review
+            command: npm run test:production -- --shard=finale
+            timeout: 30
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
