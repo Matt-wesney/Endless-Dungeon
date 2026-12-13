@@ -2,6 +2,7 @@ import { distance } from '../core/math';
 import { hasLineOfSight } from '../core/navigation';
 import { FLASK_REFILL_COST, INVENTORY_CAPACITY } from './content';
 import type { GameState, InteractionPrompt, Shrine } from './types';
+import { equipmentSet } from './equipment-sets';
 
 function shrinePrompt(state: GameState, shrine: Shrine): InteractionPrompt {
   const player = state.player;
@@ -48,6 +49,6 @@ export function getInteraction(state: GameState): InteractionPrompt | null {
     candidates.push(shrinePrompt(state, shrine));
   }
   const exit = state.world.exit;
-  if (distance(exit.x, exit.z, player.x, player.z) <= 3 && hasLineOfSight(state.world, player, exit, 0.1)) candidates.push({ id: 'exit', kind: 'exit', x: exit.x, z: exit.z, name: 'The Ember Gate', action: state.chapter === 6 ? 'Release Vesper' : 'Descend', canUse: exit.active, ...(exit.active ? {} : { reason: 'Defeat the chapter’s keeper' }) });
+  if (distance(exit.x, exit.z, player.x, player.z) <= 3 && hasLineOfSight(state.world, player, exit, 0.1)) candidates.push({ id: 'exit', kind: 'exit', x: exit.x, z: exit.z, name: 'The Ember Gate', action: state.chapter === 6 ? 'Release Vesper' : 'Descend', canUse: exit.active, ...(exit.active ? (state.loot.some(drop => equipmentSet(drop.item)) ? { reason: state.chapter === 6 ? 'Unclaimed set equipment will be left behind' : 'Unclaimed set equipment follows you' } : {}) : { reason: 'Defeat the chapter’s keeper' }) });
   return candidates.sort((a, b) => distance(a.x, a.z, player.x, player.z) - distance(b.x, b.z, player.x, player.z))[0] ?? null;
 }

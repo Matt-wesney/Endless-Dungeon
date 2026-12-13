@@ -3,7 +3,7 @@ export type IconName =
   | 'book' | 'settings' | 'arrow' | 'close' | 'sound' | 'check' | 'lock'
   | 'compass' | 'shield' | 'relic' | 'coin' | 'ash' | 'skull' | 'pause'
   | 'spark' | 'chevron' | 'mouse' | 'keyboard' | 'salvage' | 'home'
-  | 'unlock' | 'cache' | 'memory' | 'map' | 'flag' | 'back' | 'eye';
+  | 'helmet' | 'boots' | 'unlock' | 'cache' | 'memory' | 'map' | 'flag' | 'back' | 'eye';
 
 const paths: Record<IconName, string> = {
   sword: '<path d="m5 3 4 1 10 10-5 5L4 9 5 3Z"/><path d="m12 19 7-7M17 17l4 4m-2-1 1-1M7 7l8 8"/>',
@@ -21,6 +21,8 @@ const paths: Record<IconName, string> = {
   check: '<path d="m4 12 5 5L20 6"/>',
   lock: '<path d="M5 11h14v10H5V11Zm3 0V7a4 4 0 0 1 8 0v4M12 15v3"/>',
   compass: '<circle cx="12" cy="12" r="10"/><path d="m16 8-2 6-6 2 2-6 6-2ZM12 1v3m0 16v3M1 12h3m16 0h3"/>',
+  helmet: '<path d="M4 19V10a8 8 0 0 1 16 0v9l-4 2v-7H8v7l-4-2Zm0-8h16M12 2v9M8 14l-2 2m10-2 2 2"/>',
+  boots: '<path d="M6 3h8l-1 10 7 3 1 4H3v-5l3-3V3Zm-3 14h17M6 7h8M6 10h7"/>',
   shield: '<path d="m12 2 8 3v7c0 5-8 10-8 10S4 17 4 12V5l8-3Z"/><path d="M12 6v11M8 9h8"/>',
   relic: '<path d="M8 2h8l4 7-8 13L4 9l4-7Zm-4 7h16M8 2l4 7 4-7m-4 7v13"/>',
   coin: '<circle cx="12" cy="12" r="9"/><path d="m12 6 4 6-4 6-4-6 4-6Z"/>',

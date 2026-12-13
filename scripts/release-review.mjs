@@ -84,7 +84,7 @@ try {
   await download.saveAs(downloadedPath);
   const exported = await readFile(downloadedPath, 'utf8');
   const payload = JSON.parse(exported);
-  assert.equal(payload.version, 2);
+  assert.equal(payload.version, 3);
   assert.deepEqual(payload.player.inventory, JSON.parse(before).player.inventory);
   assert.equal(await stored(), before, 'downloading must not replace the browser checkpoint');
   record('a real new descent downloads a validated checkpoint without changing the save');
@@ -155,7 +155,7 @@ try {
   await page.getByRole('button', { name: 'Replace & continue', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   const migrated = JSON.parse(await stored());
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.version, 3);
   assert.equal(migrated.player.level, JSON.parse(legacy).player.level);
   assert.deepEqual(migrated.player.inventory, JSON.parse(legacy).player.inventory);
   record('explicit replacement imports and migrates a real version 1 progression fixture');
@@ -196,6 +196,32 @@ try {
   record('trying to resume during graphics loss cannot restart combat automatically on recovery');
   await destinationContext.close();
 
+  // Test returning-player migration after the transfer/recovery browser has
+  // closed. A fresh browser process isolates both storage and software WebGL.
+  await browser.close();
+  browser = await launchBrowser();
+  const rollbackContext = await makeContext();
+  await rollbackContext.addInitScript(({ key, legacy }) => {
+    if (!sessionStorage.getItem('seeded-legacy')) { localStorage.setItem(key, legacy); sessionStorage.setItem('seeded-legacy', '1'); }
+  }, { key: saveKey, legacy });
+  await open(rollbackContext, base);
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => JSON.parse(localStorage.getItem('endless-dungeon:checkpoint:v1')).version === 3);
+  const preserved = await page.evaluate(() => localStorage.getItem('endless-dungeon:checkpoint:pre-v3'));
+  assert.equal(preserved, legacy);
+  await page.keyboard.press('Escape'); await saveFiles();
+  const originalDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download original checkpoint', exact: true }).click();
+  const originalFile = await originalDownload;
+  assert.equal(originalFile.suggestedFilename(), 'hollow-crown-pre-v3-backup.json');
+  const backupPath = new URL('checkpoint-pre-v3-backup.json', evidence).pathname;
+  await originalFile.saveAs(backupPath);
+  assert.equal(await readFile(backupPath, 'utf8'), legacy);
+  assert.equal(JSON.parse(await stored()).version, 3);
+  record('Continue migrates stored v1 once and exports the unchanged compatible rollback backup');
+  await rollbackContext.close();
+
+
   const unavailableContext = await makeContext(() => {
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -217,7 +243,7 @@ try {
   await page.getByRole('button', { name: 'Download save', exact: true }).click();
   const emergency = await emergencyDownload;
   await emergency.saveAs(new URL('checkpoint-storage-unavailable.json', evidence).pathname);
-  assert.equal(JSON.parse(await readFile(new URL('checkpoint-storage-unavailable.json', evidence), 'utf8')).version, 2);
+  assert.equal(JSON.parse(await readFile(new URL('checkpoint-storage-unavailable.json', evidence), 'utf8')).version, 3);
   record('unavailable browser storage still permits play and portable save recovery with an explicit warning');
   await page.locator('[data-node="dialog"] [data-action="close"]').click();
   await page.keyboard.press('Escape');
@@ -395,6 +421,9 @@ try {
             recoveryFocused: Boolean(button && button === document.activeElement),
             activeElement: { tag: document.activeElement?.tagName, id: document.activeElement?.id },
             documentHidden: document.hidden,
+            documentReadyState: document.readyState,
+            bootPresent: Boolean(document.querySelector('#boot')),
+            location: location.href,
             contextLost, contextError, gameState, snapshotError,
           };
         }),

@@ -246,6 +246,10 @@ export class AudioEngine {
         // Legendary flasks have their own chapter-toned relic cue; do not layer
         // the ordinary restorative chime over it.
         if (event.kind !== 'potion' || !event.color) this.cast(event.kind ?? 'attack', pan);
+        if (event.kind === 'nova' && event.itemSet === 'last-vigil') {
+          this.tone({ duration: 0.65, gain: 0.06, frequency: 196, endFrequency: 193, attack: 0.015, pan, priority: 1 }, 'sine');
+          this.tone({ duration: 0.42, gain: 0.033, frequency: 587.33, delay: 0.025, pan, priority: 1 }, 'triangle');
+        }
         break;
       case 'hit':
         if (!this.allow('hit', 0.045)) break;

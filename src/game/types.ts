@@ -6,7 +6,9 @@ export type Phase = 'menu' | 'playing' | 'paused' | 'dead' | 'chapter-complete' 
 export type EnemyKind = 'husk' | 'stalker' | 'acolyte' | 'brute' | 'boss';
 export type Biome = 'ash' | 'tide' | 'ember' | 'bone' | 'thorn' | 'astral' | 'crown';
 export type SkillId = 'attack' | 'lance' | 'nova' | 'dodge' | 'potion';
-export type ItemSlot = 'weapon' | 'armor' | 'relic';
+export const ITEM_SLOTS = ['weapon', 'helmet', 'armor', 'boots', 'relic'] as const;
+export type ItemSlot = typeof ITEM_SLOTS[number];
+export type WearableId = 'vigil-helm' | 'vigil-aegis' | 'vigil-sabatons' | 'ashcloth-hood' | 'pilgrim-treads' | 'archive-visor' | 'sounding-boots' | 'kilnward-coif' | 'furnace-greaves';
 export type Rarity = 'common' | 'magic' | 'rare' | 'legendary';
 /** Stable art identities are independent of the unique, persisted item instance ID. */
 export type StarterAssetId =
@@ -76,7 +78,7 @@ export interface ItemStats {
 export interface Item {
   id: string; name: string; slot: ItemSlot; rarity: Rarity;
   level: number; description: string; stats: ItemStats;
-  power?: RelicPowerId | LegendaryPotionId; locked?: boolean; assetId?: StarterAssetId;
+  power?: RelicPowerId | LegendaryPotionId; locked?: boolean; assetId?: StarterAssetId; wearableId?: WearableId;
 }
 export interface Talent {
   id: string; name: string; branch: 'steel' | 'ember' | 'veil';
@@ -139,6 +141,6 @@ export interface FlaskResult {
 }
 export interface GameEvent {
   type: GameEventType; x?: number; z?: number; amount?: number; text?: string;
-  flaskResult?: FlaskResult; itemPower?: Item['power'];
+  flaskResult?: FlaskResult; itemPower?: Item['power']; itemSet?: string;
   color?: string; critical?: boolean; kind?: string;
 }

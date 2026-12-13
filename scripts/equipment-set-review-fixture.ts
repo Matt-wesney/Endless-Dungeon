@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { GameEngine } from '../src/game/engine';
+import { makeWearable, wearableDefinition } from '../src/game/equipment-sets';
+import { LEGENDARY_POTIONS, makeLegendaryPotion } from '../src/game/legendary-potions';
+import type { SavePayload } from '../src/game/save';
+import type { WearableId } from '../src/game/types';
+import { createWorld } from '../src/game/world';
+
+const game = new GameEngine(3129); game.startNew();
+const save: SavePayload = JSON.parse(game.serialize());
+save.chapter = 2; save.player.level = 5; save.player.gold = 200; save.enemies = [];
+save.discovery = { currentRegionId: '', visitedRegionIds: [], memoryIds: [], cacheIds: [] };
+save.checkpoint = { ...createWorld(2, save.seed).spawn };
+const make = (id: WearableId) => makeWearable(wearableDefinition(id)!, 2, 5, 'set-review-' + id);
+const helm = makeWearable(wearableDefinition('vigil-helm')!, 0, 2, 'set-review-vigil-helm'), chest = make('vigil-aegis');
+save.player.inventory.push(helm, chest, make('archive-visor'), make('furnace-greaves'));
+const flask = makeLegendaryPotion(LEGENDARY_POTIONS[0]!, 5, 'set-review-flask');
+save.player.inventory.push(flask); save.player.equipment.relic = flask.id;
+const boots = make('vigil-sabatons');
+save.loot.push({ id: save.nextId++, kind: 'item', ...save.checkpoint, amount: 1, item: boots });
+assert.ok(game.loadSave(JSON.stringify(save)), 'constructed set review fixture must pass complete production validation');
+const armorWithHelm = 2 + (flask.stats.armor ?? 0) + helm.stats.armor!;
+console.log(JSON.stringify({ save: JSON.stringify(save), boots, flask: flask.id, armorWithHelm, armorWithChest: armorWithHelm + chest.stats.armor! + 3 }));

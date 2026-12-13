@@ -2,10 +2,11 @@ import {
   BufferGeometry, Color, Euler, Float32BufferAttribute, Matrix4, Quaternion,
   Uint16BufferAttribute, Vector3,
 } from 'three';
-import type { EnemyKind } from '../game/types';
+import type { EnemyKind, WearableId } from '../game/types';
 import { meshVoxels, VoxelVolume } from './voxel';
 
 export type ActorKind = EnemyKind | 'player';
+export interface WornWearables { helmet: WearableId | undefined; armor: WearableId | undefined; boots: WearableId | undefined }
 type Point = readonly [number, number, number];
 
 export const JOINT = {
@@ -46,7 +47,7 @@ const steel = (color: number, roughness = 0.46, metalness = 0.82): Surface => ({
 const matte = (color: number, roughness = 0.94): Surface => ({ color, roughness, metalness: 0.015 });
 const ember = (color: number, emission = 1.4): Surface => ({ color, roughness: 0.6, metalness: 0.1, emission });
 const PALETTES: Record<ActorKind, Surface[]> = {
-  player: [steel(0x53636e), steel(0xb8a17a, 0.43), matte(0x532b32), matte(0x1d252b), matte(0x8b8170), steel(0xbdc6c9, 0.32, 0.9), ember(0xce6835, 0.7), ember(0xffbd68, 2)],
+  player: [steel(0x53636e), steel(0xb8a17a, 0.43), matte(0x532b32), matte(0x1d252b), matte(0x8b8170), steel(0xbdc6c9, 0.32, 0.9), ember(0xce6835, 0.7), ember(0xffbd68, 2), steel(0x34383a, 0.66, 0.78), steel(0xb49a61, 0.39, 0.85), matte(0x979080), steel(0x927048, 0.55), steel(0x4f7971, 0.81, 0.3), steel(0xb47449, 0.46), matte(0xa17b5d), matte(0x503b2c)],
   husk: [matte(0x727669), matte(0x5a493a), matte(0x373531), matte(0x202829), matte(0xb3b39c, 0.85), steel(0x6c7778, 0.76, 0.35), ember(0x73372c, 0.35), ember(0xea9054, 1.4)],
   stalker: [steel(0x414e54, 0.66, 0.5), steel(0x82765f, 0.65), matte(0x2e3940), matte(0x172126), matte(0x8e9184), steel(0xa7b9ba, 0.35, 0.75), ember(0x507b79, 0.4), ember(0x9ccec8, 1.7)],
   acolyte: [steel(0x5a5669, 0.64, 0.22), steel(0xa59675, 0.58), matte(0x433d55), matte(0x24212d), matte(0xaba796), steel(0x99a8ad, 0.5), ember(0x8c75ba, 0.9), ember(0xbcb0ea, 1.8)],
@@ -81,7 +82,9 @@ function joints(p: RigProfile): JointSpec[] {
 interface Part { geometry: BufferGeometry; joint: number }
 
 /** Sculpt once per archetype. The visible surface, not the volume, reaches the GPU. */
-export function sculptRig(kind: ActorKind): SculptedRig {
+export function sculptRig(kind: ActorKind, wearables?: WornWearables): SculptedRig {
+  // Enemies never receive hero equipment or its extra palette indices.
+  const worn = kind === 'player' ? wearables : undefined;
   const p = PROFILES[kind];
   const skeleton = joints(p);
   const parts: Part[] = [];
@@ -95,7 +98,24 @@ export function sculptRig(kind: ActorKind): SculptedRig {
     .ellipsoid(0, -0.1, 0, p.torsoWidth, 0.29, p.torsoDepth, 3)
     .ellipsoid(0, -0.31, 0, p.torsoWidth * 0.72, 0.16, p.torsoDepth * 0.85, 4)
     .ellipsoid(0, 0.02, -0.005, p.torsoWidth * 0.92, 0.15, p.torsoDepth * 0.9, 3);
-  if (armored) {
+  if (worn?.armor === 'vigil-aegis') {
+    // Fitted lamellar bands follow the ribcage; they do not move shoulder joints.
+    chest.ellipsoid(0, -0.07, 0.035, 0.30, 0.27, 0.20, 9);
+    for (let row = 0; row < 5; row++) {
+      const cy = -0.275 + row * 0.079;
+      chest.fill((x,y,z) => Math.abs(y - cy - Math.abs(x) * 0.18) < 0.047
+        && z > 0.035 && ((x/0.306)**2+((z-0.035)/0.207)**2) < 1.03
+        && ((x/0.306)**2+((z-0.035)/0.207)**2) > 0.64, 9);
+      chest.fill((x,y,z) => Math.abs(y - cy + 0.033 - Math.abs(x) * 0.18) < 0.018
+        && z > 0.06 && ((x/0.31)**2+((z-0.035)/0.214)**2) < 1.05
+        && ((x/0.31)**2+((z-0.035)/0.214)**2) > 0.82, 10);
+    }
+    chest.ellipsoid(0, 0.035, 0.228, 0.072, 0.085, 0.035, 10)
+      .box(0, 0.048, 0.256, 0.065, 0.074, 0.022, 9, 0.012)
+      .box(0, -0.003, 0.258, 0.105, 0.022, 0.024, 9, 0.008)
+      .box(0, 0.135, 0, 0.40, 0.065, 0.29, 10, 0.023)
+      .ellipsoid(0, 0.14, 0.02, 0.13, 0.085, 0.12, 4);
+  } else if (armored) {
     chest.ellipsoid(0, -0.055, 0.045, p.torsoWidth * 0.99, 0.265, p.torsoDepth, 1)
       .ellipsoid(0, -0.08, 0.075, p.torsoWidth * 0.87, 0.215, p.torsoDepth * 0.9, 1)
       .fill((x, y, z) => y > -0.29 && y < 0.09 && z > p.torsoDepth * 0.66 && Math.abs(x) < 0.025 + (0.12 - y) * 0.04, 2)
@@ -140,7 +160,43 @@ export function sculptRig(kind: ActorKind): SculptedRig {
   const head = volume([-0.29, -0.24, -0.27], [0.29, 0.4, 0.29], kind === 'player' || kind === 'boss' ? 0.73 : 0.82)
     .ellipsoid(0, 0.005, -0.005, 0.14 * p.skull, 0.17 * p.skull, 0.14 * p.skull, armored ? 1 : 5)
     .ellipsoid(0, -0.105, 0.035, 0.11 * p.skull, 0.085, 0.105, armored ? 1 : 5);
-  if (armored) {
+  if (worn?.helmet === 'vigil-helm') {
+    head.ellipsoid(0, 0.02, -0.005, 0.167, 0.196, 0.157, 9)
+      .box(0, 0.042, 0.145, 0.31, 0.045, 0.075, 10, 0.012)
+      .box(0, -0.056, 0.155, 0.043, 0.18, 0.047, 9, 0.009)
+      .box(0, 0.157, -0.015, 0.037, 0.105, 0.21, 1, 0.011);
+    for (const x of [-0.075, 0, 0.075]) head.box(x, 0.044, 0.185, 0.022, 0.032, 0.019, 9);
+    for (const s of [-1,1]) head.box(s*0.125,-0.09,0.103,0.067,0.17,0.13,9,0.016)
+      .box(s*0.125,-0.163,0.14,0.065,0.024,0.045,10);
+    head.box(-0.067, -0.001, 0.166, 0.065, 0.022, 0.025, 8)
+      .box(0.067, -0.001, 0.166, 0.065, 0.022, 0.025, 8);
+  } else if (worn?.helmet === 'ashcloth-hood') {
+    head.ellipsoid(0, 0.025, -0.04, 0.19, 0.22, 0.18, 11)
+      .fill((x,y,z) => z > 0.075 && Math.abs(x) < 0.115 && y > -0.13 && y < 0.065, 4)
+      .box(-0.057, 0.0, 0.139, 0.042, 0.022, 0.019, 8)
+      .box(0.057, 0.0, 0.139, 0.042, 0.022, 0.019, 8)
+      .fill((x,y,z) => Math.abs(x) < 0.017 && y > 0.10 && ((y-0.025)/0.226)**2+((z+0.04)/0.183)**2 > 0.86 && ((y-0.025)/0.226)**2+((z+0.04)/0.183)**2 < 1.08, 16);
+    for (const s of [-1,1]) head.box(s*0.135,-0.128,0.038,0.076,0.18,0.19,16,0.023);
+  } else if (worn?.helmet === 'archive-visor') {
+    head.ellipsoid(0, 0.012, -0.015, 0.179, 0.177, 0.172, 13)
+      .box(0, -0.047, 0.15, 0.30, 0.23, 0.11, 12, 0.028);
+    for (const x of [-0.077,0.077]) head.box(x,0.025,0.207,0.105,0.038,0.042,4,0.008)
+      .box(x,0.025,0.208,0.062,0.018,0.02,8);
+    for (const x of [-0.083,-0.028,0.028,0.083]) head.box(x,-0.105,0.207,0.022,0.062,0.028,4);
+    for(const s of [-1,1]) head.ellipsoid(s*0.166,0.05,0.105,0.03,0.029,0.033,10);
+  } else if (worn?.helmet === 'kilnward-coif') {
+    head.ellipsoid(0,0.018,-0.02,0.17,0.206,0.163,15);
+    for (const cy of [-0.115,-0.037,0.04,0.12]) {
+      head.fill((x,y,z) => Math.abs(y-cy-0.032*(Math.abs(x)/0.17)**2)<0.035
+        && (x/0.177)**2+((y-0.018)/0.211)**2+((z+0.02)/0.173)**2<1.08
+        && !(z>0.075&&Math.abs(x)<0.107&&y<0.055&&y>-0.06),9);
+    }
+    head.box(0,0.061,0.143,0.28,0.032,0.046,14,0.009)
+      .box(-0.06,0.003,0.148,0.055,0.022,0.025,8)
+      .box(0.06,0.003,0.148,0.055,0.022,0.025,8);
+    for(const s of [-1,1]) head.box(s*0.128,-0.107,0.087,0.068,0.15,0.12,9,0.016)
+      .ellipsoid(s*0.13,-0.04,0.153,0.02,0.02,0.02,14);
+  } else if (armored) {
     head.fill((x, y, z) => z > 0.1 && Math.abs(x) < 0.128 && y > -0.025 && y < 0.025, 4)
       .box(0, 0.045, 0.128, 0.29 * p.skull, 0.035, 0.075, 2, 0.01)
       .box(0, -0.055, 0.145, 0.04, 0.19, 0.035, 2)
@@ -220,13 +276,39 @@ export function sculptRig(kind: ActorKind): SculptedRig {
     const shin = volume([-0.23, -p.shin - 0.045, -0.23], [0.23, 0.10, 0.25])
       .ellipsoid(0, -p.shin * 0.4, -0.015, leg * 0.71, p.shin * 0.61, leg * 0.79, kind === 'husk' ? 5 : 4)
       .ellipsoid(0, -0.005, 0.07, leg * 0.82, 0.085, 0.075, armored ? 2 : kind === 'husk' ? 5 : 1);
-    if (armored || kind === 'stalker') shin.ellipsoid(0, -p.shin * 0.4, 0.015, leg * 0.85, p.shin * 0.44, leg * 0.96, 1)
+    if (worn?.boots === 'vigil-sabatons') shin.ellipsoid(0,-p.shin*0.42,0.018,leg*0.91,p.shin*0.45,leg*1.03,9)
+      .box(0,-p.shin*0.42,leg*1.02,0.039,p.shin*0.68,0.033,10,0.01)
+      .box(0,-0.067,0.093,0.18,0.043,0.064,10,0.015);
+    else if (worn?.boots === 'pilgrim-treads') shin.ellipsoid(0,-p.shin*0.60,-0.006,leg*0.80,p.shin*0.35,leg*0.88,16)
+      .box(0,-0.27,0.08,0.13,0.028,0.038,11,0.007);
+    else if (worn?.boots === 'sounding-boots') {
+      shin.ellipsoid(0,-p.shin*0.47,0,leg*0.92,p.shin*0.49,leg*0.96,13);
+      for(const y of [-0.12,-0.24,-0.35]) shin.box(0,y,0,leg*1.94,0.041,leg*1.85,16,0.02)
+        .box(0,y,0.123,0.073,0.055,0.035,12,0.011);
+    } else if (worn?.boots === 'furnace-greaves') {
+      shin.ellipsoid(0,-p.shin*0.43,0.035,leg*1.0,p.shin*0.47,leg*1.04,9)
+        .box(0,-0.17,0.153,0.042,0.32,0.035,14,0.01);
+      for(const x of [-0.073,0.073]) for(const y of [-0.083,-0.20,-0.31]) shin.ellipsoid(x,y,0.128,0.02,0.02,0.023,14);
+    } else if (armored || kind === 'stalker') shin.ellipsoid(0, -p.shin * 0.4, 0.015, leg * 0.85, p.shin * 0.44, leg * 0.96, 1)
       .box(0, -p.shin * 0.4, leg * 0.91, 0.033, p.shin * 0.66, 0.028, 2);
     add(knee, shin);
     const foot = volume([-0.21, -0.115, -0.15], [0.21, 0.10, 0.34], 0.93)
       .ellipsoid(0, -0.028, 0.075, leg * 0.86, 0.075, kind === 'husk' ? 0.16 : 0.21, kind === 'husk' ? 5 : 4)
       .box(0, -0.075, 0.08, leg * 1.7, 0.04, 0.37, kind === 'husk' ? 1 : 4, 0.018);
-    if (armored) for (let plate = 0; plate < 3; plate++) foot.box(0, 0.003 - plate * 0.01, 0.07 + plate * 0.065, leg * (1.62 - plate * 0.13), 0.047, 0.09, plate === 0 ? 2 : 1, 0.015);
+    if (worn?.boots === 'vigil-sabatons') {
+      for(let plate=0;plate<4;plate++) foot.box(0,0.006-plate*0.009,0.065+plate*0.052,leg*(1.82-plate*0.13),0.052,0.077,plate===0?10:9,0.014);
+    } else if (worn?.boots === 'pilgrim-treads') {
+      foot.ellipsoid(0,-0.026,0.078,leg*0.90,0.079,0.205,16);
+      for(const z of [0.045,0.09,0.135]) foot.box(0,0.044,z,0.125,0.021,0.022,11,0.006);
+      foot.box(0,-0.076,-0.045,0.205,0.042,0.12,1,0.012);
+    } else if (worn?.boots === 'sounding-boots') {
+      foot.ellipsoid(0,-0.028,0.078,leg*0.92,0.083,0.212,13)
+        .box(0,0.028,0.045,0.18,0.04,0.09,16,0.015)
+        .box(0,0.054,0.045,0.075,0.025,0.06,12,0.007);
+    } else if (worn?.boots === 'furnace-greaves') {
+      foot.ellipsoid(0,-0.018,0.15,leg*0.95,0.081,0.16,9)
+        .box(0,0.041,0.16,0.04,0.036,0.13,14,0.008);
+    } else if (armored) for (let plate = 0; plate < 3; plate++) foot.box(0, 0.003 - plate * 0.01, 0.07 + plate * 0.065, leg * (1.62 - plate * 0.13), 0.047, 0.09, plate === 0 ? 2 : 1, 0.015);
     add(ankle, foot);
   }
 

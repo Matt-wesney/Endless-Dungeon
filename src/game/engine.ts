@@ -3,9 +3,11 @@ import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkabl
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
 import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, skillCooldown, xpRequired } from './progression';
 import { decodeSave, encodeSave } from './save';
+import { equipmentSet, equippedSetPieces, EQUIPMENT_SETS, makeWearable, rollWearableReward, setEquipBlockedReason, setReforge, activeSetBonuses, SET_COLOR } from './equipment-sets';
+import { ITEM_SLOTS } from './types';
 import { inCombatFootprint } from './combat-footprint';
 import { availablePotionPool, equippedPotion, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_DROP_CHANCE, rollLegendaryPotion } from './legendary-potions';
-import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
+import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, Player, Projectile, SkillId, Vec2 } from './types';
 import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
 import { getFlaskRefillPrompt, getInteraction } from './interaction';
@@ -87,10 +89,18 @@ export class GameEngine {
   private enterChapter(chapter: number): void {
     this.resetTransient();
     const state = this.state;
+    // Ordinary abandoned loot is still left behind, but unique unclaimed set
+    // pieces follow the descent at the next arrival rather than being erased.
+    const unclaimed = state.loot.filter(drop => equipmentSet(drop.item));
     state.chapter = chapter;
     state.world = createWorld(chapter, state.seed);
     state.phase = 'playing';
-    state.enemies = []; state.projectiles = []; state.effects = []; state.loot = [];
+    state.enemies = []; state.projectiles = []; state.effects = [];
+    state.loot = unclaimed.map((drop, index) => {
+      const spawn = state.world.spawn;
+      const point = nearestWalkable(state.world, { x: spawn.x + (index - (unclaimed.length - 1) / 2), z: spawn.z - 0.55 }, 0.18) ?? spawn;
+      return { ...drop, ...point };
+    });
     state.objective = { seals: 0, totalSeals: 3, bossAwake: false, bossDefeated: false };
     state.checkpoint = { ...state.world.spawn };
     state.discovery.currentRegionId = '';
@@ -110,6 +120,7 @@ export class GameEngine {
       }
     }
     this.emit({ type: 'chapter', text: CHAPTERS[chapter]!.title, kind: String(chapter) });
+    if (unclaimed.length) this.emit({ type: 'toast', kind: 'set-recovered', text: 'Unclaimed set equipment waits at your new arrival.', color: SET_COLOR });
     this.updateDiscovery();
     this.emit({ type: 'save' });
   }
@@ -296,9 +307,10 @@ export class GameEngine {
     const rank = player.talents.conflagration ?? 0;
     const radius = 4.2 + rank * 0.25;
     const damage = player.damage * 1.8 * (1 + rank * 0.12);
-    this.novaBurst(player, radius, damage, 0.85);
+    const finalBell = activeSetBonuses(player.equipment).novaCooldownMultiplier < 1;
+    this.novaBurst(player, radius, damage, 0.85, finalBell ? 0x9ac7ad : 0xffbd73);
     if (hasRelicPower(player, 'nova-echo')) this.echoes.push({ x: player.x, z: player.z, delay: 0.7, radius: radius * 0.8, damage: damage * 0.5 });
-    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z });
+    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z, ...(finalBell ? { itemSet: 'last-vigil' } : {}) });
   }
 
   private novaBurst(point: Vec2, radius: number, damage: number, stun: number, color = 0xffbd73, kind = 'nova'): number {
@@ -759,6 +771,17 @@ export class GameEngine {
         }
       }
     }
+    // Additional wearables share the ordinary cap and cannot displace a boss relic or flask.
+    if (state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS) {
+      const wearableRandom = new Random(state.seed ^ Math.imul(enemy.id, 0x85ebca6b) ^ 0x4f1bbcdc);
+      const definition = rollWearableReward(wearableRandom, state, enemy);
+      if (definition) {
+        const id = this.nextId++;
+        const item = makeWearable(definition, state.chapter, player.level, `wearable-${state.seed}-${id}`);
+        const point = nearestWalkable(state.world, { x: enemy.x - 0.7, z: enemy.z - 0.55 }, 0.18) ?? { x: enemy.x, z: enemy.z };
+        state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
+      }
+    }
     if (enemy.boss) {
       state.objective.bossDefeated = true; state.world.exit.active = true;
       for (const projectile of state.projectiles) if (projectile.hostile) projectile.life = 0;
@@ -794,10 +817,12 @@ export class GameEngine {
     // legendary vessel is collected in the same step. Never discard either reward.
     const close = (drop: GameState['loot'][number]) => distance(drop.x, drop.z, player.x, player.z) <= radius
       && hasLineOfSight(this.state.world, player, drop, 0.1);
-    const priority = this.state.loot.filter(drop => getLegendaryPotion(drop.item?.power) && close(drop));
+    const priority = this.state.loot.filter(drop => getLegendaryPotion(drop.item?.power) && close(drop))
+      .concat(this.state.loot.filter(drop => equipmentSet(drop.item) && close(drop)));
     const preferred = new Set(priority.map(drop => drop.id));
     const ordered = priority.length ? [...priority, ...this.state.loot.filter(drop => !preferred.has(drop.id))] : this.state.loot;
     let collectedFlask = false;
+    let collectedSet = false;
     this.state.loot = ordered.filter(drop => {
       if (!close(drop)) return true;
       if (drop.kind === 'gold') {
@@ -811,15 +836,17 @@ export class GameEngine {
         if (player.inventory.length >= INVENTORY_CAPACITY) { this.toast('Your pack is full. Salvage an unequipped item to make room.', 'full-pack', 5); return true; }
         player.inventory.push(drop.item); this.state.stats.itemsFound++;
         // A flask changes F's behavior; never silently activate one on pickup.
-        if (!player.equipment[drop.item.slot] && !getLegendaryPotion(drop.item.power)) { player.equipment[drop.item.slot] = drop.item; deriveStats(player); }
+        if (!player.equipment[drop.item.slot] && !getLegendaryPotion(drop.item.power) && !equipmentSet(drop.item)) { player.equipment[drop.item.slot] = drop.item; deriveStats(player); }
         if (getLegendaryPotion(drop.item.power)) collectedFlask = true;
-        this.emit({ type: 'pickup', kind: 'item', text: drop.item.name, color: RARITY_COLORS[drop.item.rarity], x: drop.x, z: drop.z,
-          ...(drop.item.power ? { itemPower: drop.item.power } : {}) });
+        const set = equipmentSet(drop.item);
+        if (set) collectedSet = true;
+        this.emit({ type: 'pickup', kind: 'item', text: drop.item.name, color: set ? SET_COLOR : RARITY_COLORS[drop.item.rarity], x: drop.x, z: drop.z,
+          ...(set ? { itemSet: set.name } : {}), ...(drop.item.power ? { itemPower: drop.item.power } : {}) });
       }
       return false;
     });
     // Save after the full filter, never while an item exists both on the floor and in the pack.
-    if (collectedFlask) this.emit({ type: 'save', kind: 'legendary-flask' });
+    if (collectedFlask || collectedSet) this.emit({ type: 'save', kind: collectedFlask ? 'legendary-flask' : 'equipment-set' });
   }
 
   private interact(): void {
@@ -930,11 +957,33 @@ export class GameEngine {
     const player = this.state.player;
     const item = player.inventory.find(entry => entry.id === id);
     if (!item || player.equipment[item.slot]?.id === item.id) return false;
-    const blocked = potionEquipBlockedReason(player, item);
-    if (blocked) { this.toast(blocked, 'flask-recovery'); return false; }
+    const blocked = potionEquipBlockedReason(player, item) ?? setEquipBlockedReason(player, item);
+    if (blocked) { this.toast(blocked, 'equipment-recovery'); return false; }
+    const before = EQUIPMENT_SETS.map(set => equippedSetPieces(player.equipment, set).length);
     player.equipment[item.slot] = item;
     deriveStats(player);
-    this.emit({ type: 'toast', text: `${item.name} equipped`, color: RARITY_COLORS[item.rarity] });
+    this.emit({ type: 'toast', text: `${item.name} equipped`, color: equipmentSet(item) ? SET_COLOR : RARITY_COLORS[item.rarity] });
+    EQUIPMENT_SETS.forEach((set, index) => {
+      const count = equippedSetPieces(player.equipment, set).length;
+      for (const bonus of set.thresholds) if ((count >= bonus.pieces) !== (before[index]! >= bonus.pieces)) {
+        this.emit({ type: 'toast', kind: count >= bonus.pieces ? 'set-active' : 'set-lost', text: `${bonus.name} ${count >= bonus.pieces ? 'active' : 'lost'} · ${count}/${set.pieces.length}`, color: SET_COLOR });
+      }
+    });
+    this.emit({ type: 'save' });
+    return true;
+  }
+
+  reforgeSetItem(id: string): boolean {
+    const state = this.state, player = state.player;
+    if (state.phase !== 'playing' && state.phase !== 'paused') return false;
+    const item = player.inventory.find(entry => entry.id === id);
+    const upgrade = item && setReforge(item, state.chapter, player.level);
+    if (!item || !upgrade || player.gold < upgrade.cost) return false;
+    player.gold -= upgrade.cost;
+    // Mutate the existing instance: equipment points at the inventory object.
+    item.stats = upgrade.stats; item.level = upgrade.level;
+    deriveStats(player);
+    this.emit({ type: 'toast', kind: 'set-reforged', text: `${item.name} reforged · −${upgrade.cost} gold`, color: SET_COLOR });
     this.emit({ type: 'save' });
     return true;
   }
@@ -1029,7 +1078,7 @@ export class GameEngine {
     player.level = saved.player.level; player.xp = saved.player.xp; player.gold = saved.player.gold;
     player.potions = Math.max(2, saved.player.potions); player.talentPoints = saved.player.talentPoints;
     player.inventory = structuredClone(saved.player.inventory); player.talents = { ...saved.player.talents };
-    for (const slot of ['weapon', 'armor', 'relic'] as ItemSlot[]) player.equipment[slot] = player.inventory.find(item => item.id === saved.player.equipment[slot]) ?? null;
+    for (const slot of ITEM_SLOTS) player.equipment[slot] = player.inventory.find(item => item.id === saved.player.equipment[slot]) ?? null;
     deriveStats(player); player.hp = player.maxHp; player.mana = player.maxMana; player.invulnerable = 2;
     player.x = saved.checkpoint.x; player.z = saved.checkpoint.z;
     candidate.journal = CHAPTERS.slice(0, saved.chapter + (saved.bossDefeated ? 1 : 0)).map(chapter => chapter.revelation);
@@ -1057,8 +1106,8 @@ export class GameEngine {
     }
     this.updateDiscovery();
     this.emit({ type: 'chapter', text: CHAPTERS[saved.chapter]!.title, kind: 'continue' });
-    this.toast(saved.migratedFrom === 1 ? 'Your earlier journey has been preserved and updated. New memories await.' : 'Journey restored at your last bound ward.', 'loaded');
-    if (saved.migratedFrom === 1) this.emit({ type: 'save', kind: 'migration' });
+    this.toast(saved.migratedFrom === 1 ? 'Your earlier journey has been preserved and updated. New memories await.' : saved.migratedFrom === 2 ? 'Your checkpoint is updated for wearable equipment.' : 'Journey restored at your last bound ward.', 'loaded');
+    if (saved.migratedFrom !== undefined) this.emit({ type: 'save', kind: 'migration' });
     return true;
   }
 

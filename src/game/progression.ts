@@ -1,14 +1,17 @@
 import { clamp, Random } from '../core/math';
 import { SKILLS, STARTER_WEAPON } from './content';
 import { rollStarterItem } from './starter-items';
-import type { Item, ItemSlot, ItemStats, Player, Rarity, RelicPowerId, SkillId } from './types';
+import { activeSetBonuses } from './equipment-sets';
+import type { Item, ItemStats, Player, Rarity, RelicPowerId, SkillId } from './types';
 
 const skillDefinitions = new Map(SKILLS.map(skill => [skill.id, skill]));
 
 /** Combat and its cooldown instruments use the same talent-adjusted duration. */
-export function skillCooldown(player: Pick<Player, 'talents'>, id: SkillId): number {
+export function skillCooldown(player: Pick<Player, 'talents' | 'equipment'>, id: SkillId): number {
   const base = skillDefinitions.get(id)!.cooldown;
-  return id === 'dodge' ? base * (1 - (player.talents.afterimage ?? 0) * 0.1) : base;
+  if (id === 'dodge') return base * (1 - (player.talents.afterimage ?? 0) * 0.1);
+  if (id === 'nova') return base * activeSetBonuses(player.equipment).novaCooldownMultiplier;
+  return base;
 }
 
 export function xpRequired(level: number): number { return Math.round(70 + level * 28 + level * level * 5); }
@@ -18,7 +21,7 @@ export function createPlayer(): Player {
     id: 0, kind: 'player', x: 0, z: 25, angle: Math.PI, radius: 0.46,
     hp: 140, maxHp: 140, mana: 100, maxMana: 100, manaRegen: 7,
     level: 1, xp: 0, xpToNext: xpRequired(1), gold: 0, potions: 4, maxPotions: 4,
-    talentPoints: 0, inventory: [weapon], equipment: { weapon, armor: null, relic: null }, talents: {},
+    talentPoints: 0, inventory: [weapon], equipment: { weapon, helmet: null, armor: null, boots: null, relic: null }, talents: {},
     cooldowns: { attack: 0, lance: 0, nova: 0, dodge: 0, potion: 0 },
     invulnerable: 0, dodgeTimer: 0, hurtTimer: 0, attackTimer: 0,
     damage: 26, armor: 2, critChance: 0.08, moveSpeed: 6.4,
@@ -38,7 +41,7 @@ export function deriveStats(player: Player): void {
   player.maxHp = 140 + (player.level - 1) * 14 + totals.maxHp + rank('iron-vow') * 18;
   player.maxMana = 100 + rank('deep-coal') * 12;
   player.damage = (20 + (player.level - 1) * 1.8 + totals.damage) * (1 + rank('tempered-edge') * 0.08);
-  player.armor = 2 + totals.armor + rank('iron-vow') * 2;
+  player.armor = 2 + totals.armor + rank('iron-vow') * 2 + activeSetBonuses(player.equipment).armor;
   player.critChance = clamp(0.08 + totals.critChance + rank('executioner') * 0.04, 0, 0.65);
   player.moveSpeed = 6.4 * (1 + totals.moveSpeed + rank('light-step') * 0.04);
   player.manaRegen = 7 + totals.manaRegen + rank('rekindling') * 1.2;
@@ -47,7 +50,7 @@ export function deriveStats(player: Player): void {
   player.mana = Math.min(player.mana, player.maxMana);
 }
 
-const BASES: Record<ItemSlot, readonly string[]> = {
+const BASES = {
   weapon: ['Warden Blade', 'Cinder Falchion', 'Ritual Cleaver', 'Bellmetal Sword'],
   armor: ['Ashen Hauberk', 'Keeper’s Cuirass', 'Pilgrim Plate', 'Furnace Mantle'],
   relic: ['Ember Reliquary', 'Bronze Prayer', 'Seal Fragment', 'Choir Talisman'],
@@ -63,7 +66,7 @@ export function rollItem(random: Random, chapter: number, level: number, id: str
     const starter = rollStarterItem(random, chapter, level, id);
     if (starter) return starter;
   }
-  const slot = legendary ? 'relic' : random.pick<ItemSlot>(['weapon', 'armor', 'relic']);
+  const slot = legendary ? 'relic' : random.pick(['weapon', 'armor', 'relic'] as const);
   const roll = random.next();
   const rarity: Rarity = legendary ? 'legendary' : roll < 0.16 ? 'rare' : roll < 0.58 ? 'magic' : 'common';
   const tier = { common: 1, magic: 1.2, rare: 1.5, legendary: 1.85 }[rarity];

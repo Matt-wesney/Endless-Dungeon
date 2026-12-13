@@ -2,6 +2,8 @@ import { MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, M
 import type { DiscoveryProgress, EnemyKind, GameState, Item, ItemSlot, ItemStats, LootDrop, RunStats, Vec2 } from './types';
 import { createWorld } from './world';
 import { starterDefinition } from './starter-items';
+import { equipmentSet, validWearableStats, wearableDefinition } from './equipment-sets';
+import { ITEM_SLOTS } from './types';
 import { getLegendaryPotion } from './legendary-potions';
 
 interface SavedEnemy extends Vec2 { id: number; kind: EnemyKind; elite: boolean; encounterId?: string }
@@ -13,7 +15,7 @@ export interface SavePayload {
   checkpoint: Vec2; stats: RunStats; time: number; loot: LootDrop[];
   discovery: DiscoveryProgress;
   /** Decoder-only migration provenance. It is never emitted into a new save payload. */
-  migratedFrom?: 1;
+  migratedFrom?: 1 | 2;
 }
 
 export function encodeSave(state: GameState, rngState: number, nextId: number): string {
@@ -23,7 +25,7 @@ export function encodeSave(state: GameState, rngState: number, nextId: number): 
     phase: state.phase === 'victory' ? 'victory' : state.phase === 'chapter-complete' ? 'chapter-complete' : 'playing',
     player: {
       level: player.level, xp: player.xp, gold: player.gold, potions: player.potions, talentPoints: player.talentPoints,
-      inventory: player.inventory, equipment: { weapon: player.equipment.weapon?.id ?? null, armor: player.equipment.armor?.id ?? null, relic: player.equipment.relic?.id ?? null }, talents: player.talents,
+      inventory: player.inventory, equipment: { weapon: player.equipment.weapon?.id ?? null, helmet: player.equipment.helmet?.id ?? null, armor: player.equipment.armor?.id ?? null, boots: player.equipment.boots?.id ?? null, relic: player.equipment.relic?.id ?? null }, talents: player.talents,
     },
     enemies: state.enemies.filter(enemy => enemy.hp > 0).map(enemy => ({ id: enemy.id, kind: enemy.kind, elite: enemy.elite, x: enemy.spawnX, z: enemy.spawnZ, ...(enemy.encounterId ? { encounterId: enemy.encounterId } : {}) })),
     activatedShrines: state.world.shrines.filter(shrine => shrine.activated).map(shrine => shrine.id),
@@ -40,10 +42,10 @@ const number = (value: unknown, min: number, max: number, integer = false): valu
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 const member = (value: unknown, allowed: readonly string[]): value is string => typeof value === 'string' && allowed.includes(value);
 const position = (value: unknown): value is Vec2 => isRecord(value) && number(value.x, -100, 100) && number(value.z, -100, 100);
-const slots: readonly ItemSlot[] = ['weapon', 'armor', 'relic'];
+const slots = ITEM_SLOTS;
 const statLimits: Record<keyof ItemStats, number> = { damage: 500, maxHp: 1000, armor: 200, critChance: 0.5, manaRegen: 30, moveSpeed: 0.5 };
 
-function validItem(value: unknown): value is Item {
+function validItem(value: unknown, chapter: number, playerLevel: number): value is Item {
   if (!isRecord(value) || !text(value.id, 100) || !text(value.name, 160) || !text(value.description, 1000)) return false;
   if (!member(value.slot, slots) || !member(value.rarity, ['common', 'magic', 'rare', 'legendary']) || !number(value.level, 1, 30, true) || !isRecord(value.stats)) return false;
   if (value.locked !== undefined && typeof value.locked !== 'boolean') return false;
@@ -51,11 +53,18 @@ function validItem(value: unknown): value is Item {
     const definition = starterDefinition(value.assetId);
     if (!definition || definition.slot !== value.slot || value.rarity === 'legendary') return false;
   }
+  if (value.wearableId !== undefined) {
+    const definition = wearableDefinition(value.wearableId);
+    if (!definition || definition.chapter > chapter || value.level > playerLevel || definition.slot !== value.slot || value.assetId !== undefined || value.power !== undefined) return false;
+    const set = equipmentSet({ wearableId: definition.id, slot: definition.slot });
+    if (value.rarity !== (set ? 'rare' : 'magic')) return false;
+  } else if (value.slot === 'helmet' || value.slot === 'boots') return false;
   if (value.power !== undefined && (value.slot !== 'relic' || !member(value.power, ITEM_POWERS.map(power => power.id)))) return false;
   if (getLegendaryPotion(value.power) && value.rarity !== 'legendary') return false;
   for (const [key, stat] of Object.entries(value.stats)) {
-    if (!(key in statLimits) || !number(stat, 0, statLimits[key as keyof ItemStats])) return false;
+    if (!Object.hasOwn(statLimits, key) || !number(stat, 0, statLimits[key as keyof ItemStats])) return false;
   }
+  if (value.wearableId !== undefined && !validWearableStats(wearableDefinition(value.wearableId)!, value.stats as ItemStats, chapter, value.level)) return false;
   return Object.keys(value.stats).length > 0;
 }
 
@@ -64,24 +73,38 @@ export function decodeSave(serialized: string): SavePayload | null {
   if (serialized.length > 180_000) return null;
   let value: unknown;
   try { value = JSON.parse(serialized); } catch { return null; }
-  if (!isRecord(value) || (value.version !== 1 && value.version !== SAVE_VERSION)) return null;
+  if (!isRecord(value) || (value.version !== 1 && value.version !== 2 && value.version !== SAVE_VERSION)) return null;
   const sourceVersion = value.version;
-  if (sourceVersion === SAVE_VERSION && value.migratedFrom !== undefined) return null;
+  if (value.migratedFrom !== undefined) return null;
   if (!number(value.seed, 0, 0xffffffff, true) || !number(value.rngState, 0, 0xffffffff, true) || !number(value.nextId, 1, 1_000_000_000, true)) return null;
   if (!number(value.chapter, 0, 6, true) || !number(value.time, 0, 100_000_000) || !position(value.checkpoint)) return null;
-  const world = createWorld(value.chapter, value.seed);
+  const chapter = value.chapter;
+  const world = createWorld(chapter, value.seed);
   if (!member(value.phase, ['playing', 'chapter-complete', 'victory'])) return null;
   if (!isRecord(value.player)) return null;
   const player = value.player;
   if (!number(player.level, 1, 30, true) || !number(player.xp, 0, 100_000) || !number(player.gold, 0, 10_000_000, true) || !number(player.potions, 0, 4, true) || !number(player.talentPoints, 0, 29, true)) return null;
-  if (!Array.isArray(player.inventory) || player.inventory.length > 36 || !player.inventory.every(validItem)) return null;
+  const playerLevel = player.level;
+  if (!Array.isArray(player.inventory) || player.inventory.length > 36 || !player.inventory.every(item => validItem(item, chapter, playerLevel))) return null;
   const inventory: Item[] = player.inventory;
   const itemIds = new Set(inventory.map(item => item.id));
   if (itemIds.size !== inventory.length || !isRecord(player.equipment) || !isRecord(player.talents)) return null;
+  // All five slots are mandatory in v3; v1/v2 acquire empty new slots without
+  // discarding earned items. Accept early v2 feature-branch saves as well.
+  if (Object.keys(player.equipment).some(key => !member(key, slots))) return null;
   for (const slot of slots) {
+    if (sourceVersion < SAVE_VERSION && (slot === 'helmet' || slot === 'boots') && player.equipment[slot] === undefined) player.equipment[slot] = null;
     const id = player.equipment[slot];
     if (id !== null && (!text(id, 100) || !inventory.some(item => item.id === id && item.slot === slot))) return null;
   }
+  const setIdentities = new Set<string>();
+  const registerSet = (item: Item): boolean => {
+    if (!equipmentSet(item)) return true;
+    if (setIdentities.has(item.wearableId!)) return false;
+    setIdentities.add(item.wearableId!);
+    return true;
+  };
+  if (!inventory.every(registerSet)) return null;
   let spent = 0;
   for (const [id, rank] of Object.entries(player.talents)) {
     const talent = TALENTS.find(entry => entry.id === id);
@@ -108,11 +131,11 @@ export function decodeSave(serialized: string): SavePayload | null {
   let groundItems = 0; let groundGold = 0; let groundFlasks = 0;
   for (const drop of value.loot) {
     if (!isRecord(drop) || !position(drop) || !number(drop.id, 1, value.nextId - 1, true) || ids.has(drop.id) || !number(drop.amount, 1, 10_000_000, true)) return null;
-    if (!member(drop.kind, ['item', 'gold', 'flask']) || (drop.kind === 'item' && !validItem(drop.item))) return null;
+    if (!member(drop.kind, ['item', 'gold', 'flask']) || (drop.kind === 'item' && !validItem(drop.item, chapter, playerLevel))) return null;
     if (drop.kind !== 'item' && drop.item !== undefined) return null;
     if (drop.kind === 'item') {
       const item = drop.item as Item;
-      if (itemIds.has(item.id) || drop.amount !== 1) return null;
+      if (itemIds.has(item.id) || drop.amount !== 1 || !registerSet(item)) return null;
       itemIds.add(item.id); groundItems++;
     } else if (drop.kind === 'gold') groundGold++;
     else { if (drop.amount !== 1) return null; groundFlasks++; }
@@ -142,11 +165,13 @@ export function decodeSave(serialized: string): SavePayload | null {
   }
   // Stable power identity owns the vessel's name and lore. Older draft checkpoints
   // keep their rolled stats, instance ID and protection while their copy is refreshed.
-  const restoreFlaskCopy = (item: Item) => {
+  const restoreAuthoredCopy = (item: Item) => {
     const potion = getLegendaryPotion(item.power);
     if (potion) { item.name = potion.name; item.description = potion.flavor; }
+    const wearable = wearableDefinition(item.wearableId);
+    if (wearable) { item.name = wearable.name; item.description = wearable.description; }
   };
-  inventory.forEach(restoreFlaskCopy);
-  for (const drop of value.loot) if (drop.kind === 'item') restoreFlaskCopy(drop.item as Item);
-  return { ...value, version: SAVE_VERSION, discovery, ...(sourceVersion === 1 ? { migratedFrom: 1 } : {}) } as unknown as SavePayload;
+  inventory.forEach(restoreAuthoredCopy);
+  for (const drop of value.loot) if (drop.kind === 'item') restoreAuthoredCopy(drop.item as Item);
+  return { ...value, version: SAVE_VERSION, discovery, ...(sourceVersion !== SAVE_VERSION ? { migratedFrom: sourceVersion } : {}) } as unknown as SavePayload;
 }

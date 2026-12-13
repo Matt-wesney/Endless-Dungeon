@@ -219,7 +219,7 @@ test('item protection is authoritative, persistent, and prevents salvage until e
   assert.equal(restored.salvageItem(first.id), true);
 });
 
-test('real version 1 journeys migrate to version 2 without losing progression or item identities', () => {
+test('real version 1 journeys migrate to version 3 without losing progression or item identities', () => {
   for (const name of ['save-v1-start.json', 'save-v1-progress.json']) {
     const serialized = readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
     const legacy = JSON.parse(serialized);
@@ -243,7 +243,7 @@ test('real version 1 journeys migrate to version 2 without losing progression or
   }
 });
 
-test('version 2 rejects unknown powers, invalid locks, impossible discovery IDs, and forged migration flags', () => {
+test('current version rejects unknown powers, invalid locks, impossible discovery IDs, and forged migration flags', () => {
   const game = fresh(); equipPower(game, 'nova-echo');
   const valid = JSON.parse(game.serialize());
   const corruptions: ((value: any) => void)[] = [

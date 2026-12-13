@@ -811,3 +811,45 @@ kbd { font: 600 11px var(--ed-sans); }
 .ed-item-actions > .ed-equip-blocked { grid-column: 1 / -1; margin: 0; padding: 5px 8px; border-left: 2px solid #a66a42; color: #7b4a2e; font-size: 11px; line-height: 1.4; }
 .ed-filters .ed-filter { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 1000px) { .ed-flask-result { max-width: 310px; } .ed-filters .ed-filter { font-size: 10px; } }
+
+/* Set identity uses text as well as a restrained verdigris accent. */
+.ed-set-loadout { padding: 10px 0; border-bottom: 1px solid #a9b59535; color: #c1e0c7; font-size: 12px; }
+.ed-set-loadout small { display: block; margin-top: 4px; color: #ced8bf; }
+.ed-set-bonuses, .ed-set-reforge { margin: 14px 0; padding: 12px; border: 1px solid #64806b; background: #dce3d1; color: #344d3c; font-size: 12px; line-height: 1.55; }
+.ed-set-bonuses h4, .ed-set-reforge h4 { margin: 0 0 8px; font: 600 15px var(--ed-serif); }
+.ed-set-bonuses ul { margin: 0 0 10px; padding-left: 16px; }
+.ed-set-bonuses p, .ed-set-reforge p { margin: 7px 0; }
+.ed-set-bonuses .ed-set-active { color: #24563c; }
+.ed-filters { flex-wrap: wrap; }
+.ed-filter { flex: 1 0 auto; }
+
+.ed-set-item .ed-item-card-meta { color: #315b40; font-weight: 600; }
+.ed-equipment-slot.ed-set-item small { color: #c3e3ca; }
+.ed-set-item.ed-item-detail-mark { color: #315b40; }
+.ed-set-projection { display: grid; gap: 3px; padding-top: 8px; border-top: 1px solid #64806b66; }
+@media (max-width: 760px) { .ed-set-loadout { grid-column: 1 / -1; } }
+
+/* Equipment feedback belongs to the folio, never above its actionable content. */
+.ed-inventory-open .ed-toasts { visibility: hidden; }
+.ed-inventory-notice { flex: 0 0 auto; padding: 5px 24px; min-height: 27px; color: #36533e; background: #e0e6d4; border-bottom: 1px solid #84957c; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.ed-item-detail-scroll .ed-inspection-label { position: sticky; top: 0; z-index: 1; background: #f3eddf; padding: 5px 0 8px; }
+.ed-item-detail-scroll .ed-inspection-label > span:first-child { overflow-wrap: anywhere; }
+.ed-set-reforge button { margin-top: 5px; }
+.ed-set-reforge small { display: block; margin-top: 4px; }
+.ed-character-column { scrollbar-color: #a4b795 #25372d; }
+@media (max-height: 820px) and (min-width: 761px) {
+  .ed-dialog-inventory .ed-character-column { padding: 12px 14px; }
+  .ed-dialog-inventory .ed-character-identity { padding-bottom: 8px; }
+  .ed-dialog-inventory .ed-character-strip { padding: 8px 0; gap: 6px 8px; }
+  .ed-dialog-inventory .ed-character-stat strong { font-size: 17px; }
+  .ed-dialog-inventory .ed-section-label { margin: 10px 0 3px; }
+  .ed-dialog-inventory .ed-equipment-slot { padding: 4px 0; gap: 6px; }
+  .ed-dialog-inventory .ed-equipment-icon { width: 32px; height: 34px; flex-basis: 32px; }
+  .ed-dialog-inventory .ed-equipment-slot small { margin-bottom: 1px; }
+  .ed-dialog-inventory .ed-set-loadout { padding: 6px 0; }
+  .ed-dialog-inventory .ed-set-loadout small { margin-top: 2px; }
+  .ed-dialog-inventory .ed-gold { padding: 7px 0; }
+  .ed-dialog-inventory .ed-inventory-footer { padding-top: 6px; }
+  .ed-dialog-inventory .ed-item-detail-heading.ed-wearable-art { grid-template-columns: 76px minmax(0, 1fr); padding: 8px 0; }
+  .ed-dialog-inventory .ed-wearable-art .ed-item-detail-mark .ed-item-art { width: 76px; height: 76px; }
+}

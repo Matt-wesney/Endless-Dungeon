@@ -13,7 +13,10 @@ import { AudioEngine } from './engine/audio';
 import { GameUI, type Settings } from './ui/interface';
 import { inspectCheckpointFile, prepareCheckpoint } from './platform/checkpoint-files';
 
-const SAVE_KEY = 'endless-dungeon:checkpoint:v1';
+import { SAVE_KEY, persistCheckpoint, readLegacyBackup } from './platform/checkpoint-storage';
+
+// Access localStorage inside the guarded helper, including browsers that deny access.
+const checkpointStorage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) };
 const SETTINGS_KEY = 'endless-dungeon:settings:v1';
 
 function readStorage(key: string): string | null { try { return localStorage.getItem(key); } catch { return null; } }
@@ -93,7 +96,7 @@ async function boot(): Promise<void> {
   const save = (): void => {
     if (frameFailed || !userStarted || engine.state.phase === 'menu') return;
     sessionCheckpoint = engine.serialize();
-    const success = writeStorage(SAVE_KEY, sessionCheckpoint);
+    const success = persistCheckpoint(checkpointStorage, sessionCheckpoint);
     sessionCheckpointOnly = !success;
     ui.setHasSave(true);
     ui.setSessionOnlyCheckpoint(!success);
@@ -141,6 +144,21 @@ async function boot(): Promise<void> {
         return { ok: false, message: 'The download could not start. Allow downloads for this site and try again.' };
       }
     },
+    hasLegacyBackup: () => Boolean(readLegacyBackup(checkpointStorage)),
+    exportLegacyBackup: () => {
+      const source = readLegacyBackup(checkpointStorage);
+      if (!source) return { ok: false, message: 'No validated pre-expansion backup is available.' };
+      try {
+        const url = URL.createObjectURL(new Blob([source], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url; link.download = 'hollow-crown-pre-v3-backup.json';
+        document.body.append(link); link.click(); link.remove();
+        downloads.set(url, setTimeout(() => { URL.revokeObjectURL(url); downloads.delete(url); }, 30_000));
+        return { ok: true, message: 'Original checkpoint download started. It can be imported into a compatible earlier build.' };
+      } catch {
+        return { ok: false, message: 'The backup download could not start. Allow downloads for this site and try again.' };
+      }
+    },
     inspectSave: inspectCheckpointFile,
     importSave: serialized => {
       // Revalidate at confirmation; no untrusted preview data is applied to the run.
@@ -148,7 +166,7 @@ async function boot(): Promise<void> {
       userStarted = true;
       input?.clear(); ui.closePanel(false); void audio.unlock();
       sessionCheckpoint = engine.serialize();
-      const stored = writeStorage(SAVE_KEY, sessionCheckpoint);
+      const stored = persistCheckpoint(checkpointStorage, sessionCheckpoint);
       sessionCheckpointOnly = !stored;
       ui.setHasSave(true);
       ui.setSessionOnlyCheckpoint(!stored);
@@ -165,6 +183,7 @@ async function boot(): Promise<void> {
       return result;
     },
     equip: id => { engine.equipItem(id); audio.ui(); save(); refresh(); },
+    reforge: id => { if (engine.reforgeSetItem(id)) { audio.ui(); save(); refresh(); } },
     salvage: id => { engine.salvageItem(id); audio.ui(); save(); refresh(); },
     toggleItemLock: id => { engine.toggleItemLock(id); audio.ui(); save(); refresh(); },
     spendTalent: id => { engine.spendTalent(id); audio.ui(); save(); refresh(); },
@@ -216,11 +235,11 @@ async function boot(): Promise<void> {
         const point = renderer.project(event.x ?? engine.state.player.x, event.z ?? engine.state.player.z, 2.1);
         if (point.visible && event.amount) ui.damageNumber(point.x, point.y, event.type === 'player-hit' ? `−${Math.round(event.amount)}` : Math.round(event.amount), event.critical);
       }
-      if (event.type === 'toast' && event.text) ui.toast(event.text, 'warning');
+      if (event.type === 'toast' && event.text) ui.toast(event.text, event.kind === 'set-active' || event.kind === 'set-recovered' || event.kind === 'set-reforged' ? 'success' : 'warning');
       if (['seal', 'boss-kill', 'level-up', 'boss-awake'].includes(event.type) && event.text) ui.toast(event.text, event.type === 'boss-awake' ? 'warning' : 'success');
       if (event.type === 'pickup' && event.kind === 'item' && event.text) {
         const isFlask = Boolean(getLegendaryPotion(event.itemPower));
-        ui.toast(`${event.text} · ${isFlask ? 'Legendary flask · Equip to change F' : 'Added to your equipment'}`, 'success');
+        ui.toast(`${event.text} · ${isFlask ? 'Legendary flask · Equip to change F' : event.itemSet ? event.itemSet + ' · Set piece collected' : 'Added to your equipment'}`, 'success');
       }
       if (event.type === 'chapter') ui.toast(`Chapter ${CHAPTERS[engine.state.chapter].numeral} · ${event.text}`);
       if (event.type === 'save') save();
@@ -256,7 +275,7 @@ async function boot(): Promise<void> {
   // Read-only diagnostics support browser smoke checks without shipping a mutation/cheat API.
   Object.defineProperty(window, '__ENDLESS_DUNGEON__', {
     value: Object.freeze({
-      snapshot: () => ({ phase: engine.state.phase, chapter: engine.state.chapter, time: engine.state.time, player: { x: engine.state.player.x, z: engine.state.player.z, hp: engine.state.player.hp, mana: engine.state.player.mana, level: engine.state.player.level, cooldowns: { ...engine.state.player.cooldowns } }, enemies: engine.state.enemies.length, seals: engine.state.objective.seals, frames: frameCount, render: renderer.getStats(), atmosphere: renderer.getAtmosphereStats() }),
+      snapshot: () => ({ phase: engine.state.phase, chapter: engine.state.chapter, time: engine.state.time, player: { x: engine.state.player.x, z: engine.state.player.z, hp: engine.state.player.hp, mana: engine.state.player.mana, level: engine.state.player.level, cooldowns: { ...engine.state.player.cooldowns } }, enemies: engine.state.enemies.length, seals: engine.state.objective.seals, frames: frameCount, render: renderer.getStats(), wornWearables: renderer.getWornWearables(), atmosphere: renderer.getAtmosphereStats() }),
       project: (x: number, z: number, y = 0) => renderer.project(x, z, y),
     }), configurable: true,
   });

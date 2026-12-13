@@ -25,14 +25,14 @@ test('portable checkpoints validate through the complete load contract and prese
   assert.equal(engine.serialize(), source, 'inspection must leave the original simulation untouched');
 });
 
-test('portable legacy checkpoints migrate before confirmation and round-trip as version 2', () => {
+test('portable legacy checkpoints migrate before confirmation and round-trip as version 3', () => {
   const legacy = readFileSync(new URL('./fixtures/save-v1-progress.json', import.meta.url), 'utf8');
   const result = prepareCheckpoint('\uFEFF' + legacy);
   assert.equal(result.ok, true);
   if (!result.ok) return;
   const original = JSON.parse(legacy);
   const migrated = JSON.parse(result.checkpoint.serialized);
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.version, 3);
   assert.equal(migrated.migratedFrom, undefined);
   assert.equal(migrated.player.level, original.player.level);
   assert.deepEqual(migrated.player.inventory, original.player.inventory);

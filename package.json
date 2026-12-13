@@ -19,6 +19,7 @@
     "test:pages": "node scripts/pages-smoke.mjs",
     "test:ui": "node scripts/ui-review.mjs",
     "test:flasks": "node scripts/flask-review.mjs",
+    "test:sets": "node scripts/equipment-set-review.mjs",
     "test:production": "node scripts/production-review.mjs",
     "test:atmosphere": "node scripts/atmosphere-review.mjs",
     "test:visual": "node scripts/visual-qa-review.mjs",
