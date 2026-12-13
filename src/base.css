@@ -20,3 +20,6 @@
 .loot-label { position: absolute; left: -100px; top: -16px; width: 200px; text-align: center; font: 500 10px 'Manrope', sans-serif; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
 @keyframes breathe { 50% { opacity: .3; transform: scale(.9); } }
 @media (prefers-reduced-motion: reduce) { #boot .boot-sigil { animation: none; } #boot { transition: none; } }
+
+/* Legendary text is not color-only and gains a quiet, high-contrast backing. */
+.loot-label.legendary-flask-label { font-weight: 700; font-size: 11px; padding: 2px 5px; line-height: 13px; background: #141c18e0; border: 1px solid #b38a4e80; overflow-wrap: anywhere; }

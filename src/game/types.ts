@@ -1,3 +1,5 @@
+import type { LegendaryPotionId } from './legendary-potions';
+
 /** The simulation contract. Coordinates are meters on the X/Z ground plane. */
 export interface Vec2 { x: number; z: number }
 export type Phase = 'menu' | 'playing' | 'paused' | 'dead' | 'chapter-complete' | 'victory';
@@ -53,7 +55,7 @@ export interface CacheInteractable extends InteractableBase {
 }
 export type WorldInteractable = MemoryInteractable | CacheInteractable;
 export interface MemoryDefinition { id: string; chapter: number; title: string; text: string }
-export interface RelicPower { id: RelicPowerId; name: string; description: string; skill: 'nova' | 'lance' | 'dodge' }
+export interface RelicPower { id: RelicPowerId | LegendaryPotionId; name: string; description: string; skill: 'nova' | 'lance' | 'dodge' | 'potion' }
 export interface DiscoveryProgress {
   currentRegionId: string; visitedRegionIds: string[]; memoryIds: string[]; cacheIds: string[];
 }
@@ -75,7 +77,7 @@ export interface ItemStats {
 export interface Item {
   id: string; name: string; slot: ItemSlot; rarity: Rarity;
   level: number; description: string; stats: ItemStats;
-  power?: RelicPowerId; locked?: boolean; assetId?: StarterAssetId; legendaryWeaponId?: LegendaryWeaponId;
+  power?: RelicPowerId | LegendaryPotionId; locked?: boolean; assetId?: StarterAssetId; legendaryWeaponId?: LegendaryWeaponId;
 }
 export interface Talent {
   id: string; name: string; branch: 'steel' | 'ember' | 'veil';
@@ -112,7 +114,7 @@ export interface Projectile extends Vec2 {
   hostile: boolean; sourceId: number; pierce: number; hitIds: number[]; color: number;
   bouncesRemaining?: number;
 }
-export type EffectKind = 'slash' | 'nova' | 'telegraph' | 'impact' | 'heal' | 'seal' | 'dodge' | 'shockwave' | 'hazard';
+export type EffectKind = 'slash' | 'nova' | 'telegraph' | 'impact' | 'heal' | 'seal' | 'dodge' | 'shockwave' | 'hazard' | 'potion-ward';
 export interface AreaEffect extends Vec2 {
   id: number; kind: EffectKind; radius: number; innerRadius: number;
   angle: number; arc: number; duration: number; remaining: number; delay: number;
@@ -137,7 +139,11 @@ export interface GameState {
   discovery: DiscoveryProgress;
 }
 export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save' | 'region' | 'memory' | 'cache' | 'relic' | 'weapon';
+export interface FlaskResult {
+  healed: number; ember: number; ward: number; recovered: number; targets: number;
+}
 export interface GameEvent {
   type: GameEventType; x?: number; z?: number; amount?: number; text?: string;
+  flaskResult?: FlaskResult; itemPower?: Item['power'];
   color?: string; critical?: boolean; kind?: string; angle?: number; weaponId?: LegendaryWeaponId;
 }

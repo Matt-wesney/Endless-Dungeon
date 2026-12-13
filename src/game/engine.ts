@@ -1,8 +1,10 @@
-import { angleDifference, clamp, distance, Random, TAU } from '../core/math';
+import { clamp, distance, Random, TAU } from '../core/math';
 import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkable } from '../core/navigation';
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
 import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, skillCooldown, xpRequired } from './progression';
 import { decodeSave, encodeSave } from './save';
+import { inCombatFootprint } from './combat-footprint';
+import { availablePotionPool, equippedPotion, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_DROP_CHANCE, rollLegendaryPotion } from './legendary-potions';
 import { cleaveFootprint, createLegendaryWeapon, eliteLegendaryRoll, equippedLegendaryWeapon } from './legendary-weapons';
 import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
 import { EMPTY_INPUT } from './types';
@@ -268,7 +270,7 @@ export class GameEngine {
     let dealt = 0;
     for (const enemy of this.state.enemies) {
       if (enemy.hp <= 0) continue;
-      if (!this.inEffect(slash, enemy, enemy.radius)) continue;
+      if (!inCombatFootprint(this.state.world, slash, enemy, enemy.radius)) continue;
       dealt += this.damageEnemy(enemy, player.damage, 'attack');
       player.mana = Math.min(player.maxMana, player.mana + 3);
       if (!enemy.boss) {
@@ -320,13 +322,15 @@ export class GameEngine {
     if (weapon?.skill === 'nova') this.emit({ type: 'weapon', kind: weapon.id, x: player.x, z: player.z });
   }
 
-  private novaBurst(point: Vec2, radius: number, damage: number, stun: number, color = 0xffbd73): void {
+  private novaBurst(point: Vec2, radius: number, damage: number, stun: number, color = 0xffbd73, kind = 'nova'): number {
     this.effect('nova', point, radius, 0.65, color);
+    let hits = 0;
     for (const enemy of this.state.enemies) {
       if (enemy.hp <= 0 || distance(point.x, point.z, enemy.x, enemy.z) > radius + enemy.radius || !hasLineOfSight(this.state.world, point, enemy, 0.1)) continue;
-      this.damageEnemy(enemy, damage, 'nova');
-      if (!enemy.boss) enemy.stun = stun;
+      this.damageEnemy(enemy, damage, kind); hits++;
+      if (!enemy.boss) enemy.stun = Math.max(enemy.stun, stun);
     }
+    return hits;
   }
 
   private dodge(input: InputFrame): void {
@@ -335,7 +339,7 @@ export class GameEngine {
     this.trailPatches = 0; this.trailDistance = 0;
     const movement = Math.hypot(input.moveX, input.moveZ);
     this.dodgeVector = movement > 0.1 ? { x: input.moveX / movement, z: input.moveZ / movement } : { x: Math.sin(player.angle), z: Math.cos(player.angle) };
-    player.dodgeTimer = 0.32; player.invulnerable = 0.28;
+    player.dodgeTimer = 0.32; player.invulnerable = Math.max(player.invulnerable, 0.28);
     player.lastAction = 'dodge';
     player.cooldowns.dodge = skillCooldown(player, 'dodge');
     player.attackTimer = 0; this.pendingCleave = null;
@@ -351,12 +355,36 @@ export class GameEngine {
 
   private usePotion(): void {
     const player = this.state.player;
-    if (player.cooldowns.potion > 0 || player.potions <= 0 || player.hp >= player.maxHp) return;
+    if (player.cooldowns.potion > 0 || potionBlockedReason(this.state)) return;
+    const potion = equippedPotion(player);
+    const before = player.hp;
+    const beforeMana = player.mana;
     player.potions--; player.cooldowns.potion = skillCooldown(player, 'potion');
-    player.lastAction = 'potion';
-    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.6);
-    this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
-    this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z });
+    // A flask is an instant off-hand action. Do not replace an active attack pose/facing.
+    if (player.attackTimer <= 0 && player.dodgeTimer <= 0) player.lastAction = 'potion';
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * potionHealing(player, potion));
+    const healed = player.hp - before;
+    if (potion) {
+      player.mana = Math.min(player.maxMana, player.mana + player.maxMana * potion.ember);
+      const ember = player.mana - beforeMana;
+      let ward = 0, recovered = 0;
+      if (potion.guard > player.invulnerable) {
+        player.invulnerable = potion.guard; ward = potion.guard;
+        // The visual is advanced later in this very step; compensate its first tick
+        // so the last visible ward frame matches actual protection.
+        this.effect('potion-ward', player, 0.95, potion.guard, 0xe8dab1, { remaining: potion.guard + STEP });
+      }
+      for (const skill of potion.reset) {
+        const beforeCooldown = player.cooldowns[skill];
+        player.cooldowns[skill] = Math.max(0, beforeCooldown - potion.recharge);
+        recovered += beforeCooldown - player.cooldowns[skill];
+      }
+      const targets = potion.burst ? this.novaBurst(player, potion.radius, player.damage * potion.burst, 0.5, potion.color, 'potion-burst') : 0;
+      this.emit({ type: 'relic', kind: potion.id, text: potion.name, x: player.x, z: player.z,
+        flaskResult: { healed, ember, ward, recovered, targets } });
+    }
+    if (healed > 0) this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
+    this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z, ...(potion ? { color: '#' + potion.color.toString(16).padStart(6, '0') } : {}) });
   }
 
   private effect(kind: AreaEffect['kind'], point: Vec2, radius: number, duration: number, color: number, values: Partial<AreaEffect> = {}): AreaEffect {
@@ -497,7 +525,7 @@ export class GameEngine {
       if (action.type === 'melee') {
         const player = this.state.player;
         const slash = this.effect('slash', enemy, 1.65, 0.25, 0xe29a82, { angle: action.angle, arc: Math.PI * 0.95 });
-        if (this.inEffect(slash, player, player.radius)) this.damagePlayer(action.damage, 'melee');
+        if (inCombatFootprint(this.state.world, slash, player, player.radius)) this.damagePlayer(action.damage, 'melee');
       } else if (action.type === 'shot') {
         const kind: Projectile['kind'] = this.state.chapter === 1 ? 'tide' : this.state.chapter === 4 ? 'thorn' : this.state.chapter > 4 ? 'star' : 'bolt';
         for (let i = 0; i < action.count; i++) {
@@ -656,6 +684,12 @@ export class GameEngine {
     for (const effect of this.state.effects) {
       if (this.state.phase !== 'playing') break;
       effect.remaining -= dt;
+      if (effect.kind === 'potion-ward') {
+        const player = this.state.player;
+        effect.x = player.x; effect.z = player.z;
+        effect.remaining = Math.min(effect.remaining, player.invulnerable);
+        continue;
+      }
       if (effect.remaining <= 0) continue;
       if (effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
       if (effect.delay > 0) {
@@ -670,34 +704,13 @@ export class GameEngine {
       if (effect.triggered && (effect.interval <= 0 || effect.pulse > 0)) continue;
       effect.triggered = true; effect.pulse = effect.interval;
       if (effect.hostile) {
-        if (this.inEffect(effect, this.state.player, this.state.player.radius)) this.damagePlayer(effect.damage, effect.kind);
+        if (inCombatFootprint(this.state.world, effect, this.state.player, this.state.player.radius)) this.damagePlayer(effect.damage, effect.kind);
       } else {
-        for (const enemy of this.state.enemies) if (enemy.hp > 0 && this.inEffect(effect, enemy, enemy.radius)) this.damageEnemy(enemy, effect.damage, 'ember-trail');
+        for (const enemy of this.state.enemies) if (enemy.hp > 0 && inCombatFootprint(this.state.world, effect, enemy, enemy.radius)) this.damageEnemy(enemy, effect.damage, 'ember-trail');
       }
     }
   }
 
-  private inEffect(effect: AreaEffect, point: Vec2, radius: number): boolean {
-    const d = distance(point.x, point.z, effect.x, effect.z);
-    if (d > effect.radius + radius || d < Math.max(0, effect.innerRadius - radius)) return false;
-    if (effect.arc < TAU - 0.01) {
-      const angle = Math.atan2(point.x - effect.x, point.z - effect.z);
-      if (Math.abs(angleDifference(angle, effect.angle)) > effect.arc / 2) {
-        // Outside the sector angle, the closest point lies on one of its radial
-        // edges. Test the actual segment, including its inner/outer corners: adding
-        // separate angular and radial padding otherwise hits beyond the drawn tell.
-        let touchesEdge = false;
-        for (let side = -1; side <= 1; side += 2) {
-          const edgeAngle = effect.angle + side * effect.arc / 2;
-          const ux = Math.sin(edgeAngle); const uz = Math.cos(edgeAngle);
-          const projection = clamp((point.x - effect.x) * ux + (point.z - effect.z) * uz, effect.innerRadius, effect.radius);
-          if (distance(point.x, point.z, effect.x + ux * projection, effect.z + uz * projection) <= radius) { touchesEdge = true; break; }
-        }
-        if (!touchesEdge) return false;
-      }
-    }
-    return hasLineOfSight(this.state.world, effect, point, 0.1);
-  }
 
   private damageEnemy(enemy: Enemy, raw: number, kind: string): number {
     if (this.state.phase !== 'playing' || enemy.hp <= 0) return 0;
@@ -762,6 +775,21 @@ export class GameEngine {
       const point = nearestWalkable(state.world, { x: enemy.x, z: enemy.z - 0.4 }, 0.18) ?? { x: enemy.x, z: enemy.z };
       state.loot.push({ id: this.nextId++, kind: 'flask', ...point, amount: 1 });
     }
+    // Independent bonus loot: original equipment, flask charges and the combat RNG
+    // stay intact. The ordinary cap still reserves the mandatory boss relic.
+    if (state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS) {
+      const potionRandom = new Random(this.random.state ^ enemy.id ^ 0x9e3779b9);
+      const chance = enemy.boss ? POTION_DROP_CHANCE.boss : enemy.elite ? POTION_DROP_CHANCE.elite : POTION_DROP_CHANCE.ordinary;
+      if (potionRandom.chance(chance)) {
+        const pool = availablePotionPool(state);
+        if (pool.length) {
+          const id = this.nextId++;
+          const item = rollLegendaryPotion(potionRandom, state.chapter, player.level, `flask-${state.seed}-${id}`, [...pool]);
+          const point = nearestWalkable(state.world, { x: enemy.x + 0.7, z: enemy.z + 0.55 }, 0.18) ?? { x: enemy.x, z: enemy.z };
+          state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
+        }
+      }
+    }
     if (enemy.boss) {
       state.objective.bossDefeated = true; state.world.exit.active = true;
       for (const projectile of state.projectiles) if (projectile.hostile) projectile.life = 0;
@@ -793,8 +821,17 @@ export class GameEngine {
 
   private collectLoot(radius: number): void {
     const player = this.state.player;
-    this.state.loot = this.state.loot.filter(drop => {
-      if (distance(drop.x, drop.z, player.x, player.z) > radius || !hasLineOfSight(this.state.world, player, drop, 0.1)) return true;
+    // A single free slot should not be taken by a common item while a nearby
+    // legendary vessel is collected in the same step. Never discard either reward.
+    const close = (drop: GameState['loot'][number]) => distance(drop.x, drop.z, player.x, player.z) <= radius
+      && hasLineOfSight(this.state.world, player, drop, 0.1);
+    const priority = this.state.loot.filter(drop => getLegendaryPotion(drop.item?.power) && close(drop));
+    const preferred = new Set(priority.map(drop => drop.id));
+    const ordered = priority.length ? [...priority, ...this.state.loot.filter(drop => !preferred.has(drop.id))] : this.state.loot;
+    let collectedFlask = false;
+    let collectedWeapon = false;
+    this.state.loot = ordered.filter(drop => {
+      if (!close(drop)) return true;
       if (drop.kind === 'gold') {
         player.gold = Math.min(10_000_000, player.gold + drop.amount);
         this.emit({ type: 'pickup', kind: 'gold', amount: drop.amount, x: drop.x, z: drop.z });
@@ -805,17 +842,24 @@ export class GameEngine {
       } else if (drop.item) {
         if (player.inventory.length >= INVENTORY_CAPACITY) { this.toast('Your pack is full. Salvage an unequipped item to make room.', 'full-pack', 5); return true; }
         this.receiveItem(drop.item, drop);
+        if (getLegendaryPotion(drop.item.power)) collectedFlask = true;
+        if (drop.item.legendaryWeaponId) collectedWeapon = true;
       }
       return false;
     });
+    // Save after the full filter, never while an item exists both on the floor and in the pack.
+    if (collectedFlask) this.emit({ type: 'save', kind: 'legendary-flask' });
+    if (collectedWeapon) this.emit({ type: 'save', kind: 'legendary-weapon' });
   }
 
   private receiveItem(item: import('./types').Item, point: Vec2): void {
     const player = this.state.player;
     player.inventory.push(item); this.state.stats.itemsFound++;
-    if (!player.equipment[item.slot]) { player.equipment[item.slot] = item; deriveStats(player); }
-    this.emit({ type: 'pickup', kind: 'item', text: item.name, color: RARITY_COLORS[item.rarity], x: point.x, z: point.z, weaponId: item.legendaryWeaponId });
-    if (item.legendaryWeaponId) this.emit({ type: 'save' });
+    // A flask changes F; never silently equip one. Gate recovery uses this same
+    // helper, with its save emitted only after the ground item has been removed.
+    if (!player.equipment[item.slot] && !getLegendaryPotion(item.power)) { player.equipment[item.slot] = item; deriveStats(player); }
+    this.emit({ type: 'pickup', kind: 'item', text: item.name, color: RARITY_COLORS[item.rarity], x: point.x, z: point.z,
+      weaponId: item.legendaryWeaponId, ...(item.power ? { itemPower: item.power } : {}) });
   }
 
   private interact(): void {
@@ -933,6 +977,8 @@ export class GameEngine {
     const player = this.state.player;
     const item = player.inventory.find(entry => entry.id === id);
     if (!item || player.equipment[item.slot]?.id === item.id) return false;
+    const blocked = potionEquipBlockedReason(player, item);
+    if (blocked) { this.toast(blocked, 'flask-recovery'); return false; }
     // A weapon swap cannot retroactively change a cleave already in windup.
     if (item.slot === 'weapon') this.pendingCleave = null;
     player.equipment[item.slot] = item;

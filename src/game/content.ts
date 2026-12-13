@@ -1,4 +1,5 @@
 import type { Chapter, Item, MemoryDefinition, RelicPower, Skill, Talent } from './types';
+import { LEGENDARY_POTIONS } from './legendary-potions';
 
 export const CHAPTERS: readonly Chapter[] = [
   {
@@ -100,6 +101,8 @@ export const RELIC_POWERS: readonly RelicPower[] = [
   { id: 'lance-chain', name: 'The Bell’s Second Voice', skill: 'lance', description: 'Ember Lance can pierce four enemies. Its first impact redirects it once toward an unhit enemy within 6 meters; damage after the ricochet is reduced by 25%.' },
   { id: 'ember-trail', name: 'Footsteps of the Furnace', skill: 'dodge', description: 'Ashstep leaves up to six short-lived ember patches along your path. Each burns enemies for 20% weapon damage every 0.5 seconds for 1.6 seconds.' },
 ];
+
+export const ITEM_POWERS: readonly RelicPower[] = [...RELIC_POWERS, ...LEGENDARY_POTIONS];
 
 export const MEMORIES: readonly MemoryDefinition[] = [
   { id: 'c1-memory-hearth', chapter: 0, title: 'The Last Hearth', text: 'Keeper Mara left a cup beside the cold brazier. “If the bells answer, do not follow their sound. Follow the names we kept.” Beneath the cup: three wards, drawn in ash, and one name crossed out—Veyr.' },
