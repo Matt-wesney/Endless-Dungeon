@@ -160,7 +160,22 @@ try {
   await open(archiveContext);
   await assertTitle(true);
   const titleState = await snapshot();
+  // Observe the actual heading created by the opening click, and ensure an
+  // unchanged frame does not replace it or invalidate its measured bounds.
+  await page.evaluate(() => {
+    window.__chronicleHeading = null;
+    const dialog = document.querySelector('[data-node="dialog"]');
+    const observer = new MutationObserver(() => {
+      const heading = dialog.querySelector('#ed-dialog-title');
+      if (heading?.textContent === 'Chronicle') { window.__chronicleHeading = heading; observer.disconnect(); }
+    });
+    observer.observe(dialog, { childList: true, subtree: true });
+  });
   await page.locator('[data-node="menu"] [data-action="journal"]').click();
+  await assertPanel('Chronicle');
+  await rendered();
+  assert.equal(await page.evaluate(() => window.__chronicleHeading === document.querySelector('#ed-dialog-title')), true,
+    'an unchanged frame must not replace the newly opened Chronicle heading');
   await assertPanel('Chronicle');
   assert.equal(await page.locator('.ed-chapter-tab[aria-pressed="true"]').getAttribute('data-id'), String(fixture.archive.chapter));
   assert.match(await page.locator('.ed-chapter-tab[aria-pressed="true"]').textContent(), /SEAL RECOVERED/);

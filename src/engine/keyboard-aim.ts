@@ -10,9 +10,12 @@ export class KeyboardAim {
   private selectedId: number | undefined;
   private direction: Vec2 | undefined;
 
+  /** Input isolation releases a target, but does not forget facing. */
+  release(): void { this.selectedId = undefined; }
+
   clear(): void {
     this.world = undefined;
-    this.selectedId = undefined;
+    this.release();
     this.direction = undefined;
   }
 
@@ -22,10 +25,11 @@ export class KeyboardAim {
   }
 
   update(state: GameState, movement: Vec2, cycle: boolean, release: boolean, visible: (enemy: Enemy) => boolean): Vec2 {
-    if (this.world !== state.world || state.phase !== 'playing') {
+    if (this.world !== state.world) {
       this.clear();
       this.world = state.world;
     }
+    if (state.phase !== 'playing') this.release();
     const player = state.player;
     const distance = (enemy: Enemy): number => Math.hypot(enemy.x - player.x, enemy.z - player.z);
     const eligible = (enemy: Enemy): boolean => enemy.hp > 0 && distance(enemy) <= KEYBOARD_TARGET_RANGE

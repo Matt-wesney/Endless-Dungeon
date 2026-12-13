@@ -19,3 +19,9 @@ The isolated target-selection checks were executed using the new implementation 
 ## CI review correction
 
 The first CI run passed the canonical types, simulation and production build and the existing pointer checks plus keyboard cast/release and click cancellation. It failed the exact guide-control-list assertion (which still expected the old list) and timed out selecting the first vigil after the pointer suite's variable movement. The updated assertion requires both new control rows; the targeting test now uses a separate validated checkpoint with two real nearby enemies, verifies distinct target IDs while cycling, and keeps production diagnostics read-only. These are test corrections, not a claim that the replacement browser run passed.
+
+## Formal review corrections
+
+The corrected input and production smoke jobs passed in run 49046934687. Its interface job failed when the title Chronicle heading had zero-sized bounds. Source review found an unnecessary first-frame folio rebuild: opening rendered the markup but left the cached signature empty, making the next unchanged frame replace the heading and focus targets. Record the rendered signature synchronously, include actual checkpoint Chronicle progress, and test heading identity across frames without relaxing visibility assertions. The exact cause of the observed CI failure remains subject to rerun.
+
+Pause, blur and modal clearing now release the lock and all held input while retaining the active aim device and remembered movement direction. Only a gameplay mouse click returns to pointer aim; a new world resets the saved movement vector. The browser test displaces the cursor, pauses with a lock, then verifies a stationary dodge travels in the prior keyboard direction. The suite also captures the lock at 1024×768. Full new CI and visual acceptance remain required.

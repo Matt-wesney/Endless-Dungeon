@@ -365,13 +365,21 @@ export class GameUI {
       this.drawMap();
       this.mapElapsed = 0;
     }
-    if (this.panel && ['inventory', 'talents', 'journal'].includes(this.panel)) {
-      const signature = `${this.panel}|${state.chapter}|${player.level}|${player.gold}|${player.potions}|${player.talentPoints}|${player.inventory.map((item) => `${item.id}:${item.locked ? 1 : 0}`).join(',')}|${Object.values(player.equipment).map((item) => item?.id).join(',')}|${JSON.stringify(player.talents)}|${state.discovery.memoryIds.join(',')}|${recoveredCaches}`;
-      if (signature !== this.panelSignature) {
-        this.panelSignature = signature;
-        this.renderPanel(false);
-      }
-    }
+    if (this.panel && ['inventory', 'talents', 'journal'].includes(this.panel)
+      && this.currentPanelSignature() !== this.panelSignature) this.renderPanel(false);
+  }
+
+  /** Signature of the state actually rendered into a folio. In particular the
+   * first frame after opening must not replace already focused DOM nodes. */
+  private currentPanelSignature(): string {
+    const state = this.state;
+    if (!state || !this.panel || !['inventory', 'talents', 'journal'].includes(this.panel)) return '';
+    const player = state.player;
+    const chronicle = this.panel === 'journal' ? this.chronicleProgress : null;
+    return JSON.stringify([this.panel, state.chapter, player.level, player.gold, player.potions, player.talentPoints,
+      player.inventory.map(item => [item.id, item.locked]), Object.values(player.equipment).map(item => item?.id),
+      player.talents, state.discovery.memoryIds, state.discovery.cacheIds, state.objective.bossDefeated,
+      chronicle?.chapter, chronicle?.memoryIds, chronicle?.currentComplete]);
   }
 
   togglePanel(panel: Exclude<Panel, 'new-game'>): void {
@@ -663,6 +671,9 @@ export class GameUI {
       if (detail.dataset.itemId === detailItem) detail.scrollTop = detailScroll;
       detail.dataset.scrollable = String(detail.scrollHeight > detail.clientHeight + 1);
     }
+    // Record the snapshot synchronously with the markup, including renders
+    // initiated by navigation or a user action rather than the frame loop.
+    this.panelSignature = this.currentPanelSignature();
     if (focus) {
       const openedPanel = this.panel;
       requestAnimationFrame(() => {

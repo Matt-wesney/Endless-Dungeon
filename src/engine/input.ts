@@ -74,7 +74,7 @@ export class GameInput {
       if (this.blocked() || (event.button !== 0 && event.button !== 2) || (this.capturedPointer !== undefined && event.pointerId !== this.capturedPointer)) return;
       event.preventDefault();
       this.canvas.focus({ preventScroll: true });
-      this.keyboardMode = false; this.keyboardAim.clear();
+      this.keyboardMode = false; this.keyboardAim.release();
       this.pointerX = event.clientX; this.pointerY = event.clientY; this.pointerKnown = true;
       this.canvas.setPointerCapture(event.pointerId);
       this.capturedPointer = event.pointerId;
@@ -106,7 +106,7 @@ export class GameInput {
     const cycle = !mouseIntent && this.pressed.has('KeyR');
     const release = !mouseIntent && this.pressed.has('KeyC');
     const keyboardIntent = keyboardAttack || keyboardLance || cycle || release;
-    if (mouseIntent && this.keyboardMode) { this.keyboardMode = false; this.keyboardAim.clear(); }
+    if (mouseIntent && this.keyboardMode) { this.keyboardMode = false; this.keyboardAim.release(); }
     else if (keyboardIntent) { this.keyboardMode = true; this.target = undefined; }
     const keyboardPoint = this.keyboardAim.update(state, { x: moveX, z: moveZ }, cycle, release, candidate => {
       const point = this.renderer.project(candidate.x, candidate.z, 1.2);
@@ -152,6 +152,8 @@ export class GameInput {
     if (pointer !== undefined && this.canvas.hasPointerCapture(pointer)) this.canvas.releasePointerCapture(pointer);
   }
 
-  clear(): void { this.keys.clear(); this.pressed.clear(); this.left = false; this.right = false; this.leftPressed = false; this.rightPressed = false; this.target = undefined; this.keyboardMode = false; this.keyboardAim.clear(); this.releasePointer(); }
+  // Pause/blur/modal isolation invalidates actions and locks, not the chosen
+  // aiming device. A real gameplay mouse click remains the takeover boundary.
+  clear(): void { this.keys.clear(); this.pressed.clear(); this.left = false; this.right = false; this.leftPressed = false; this.rightPressed = false; this.target = undefined; this.keyboardAim.release(); this.releasePointer(); }
   dispose(): void { this.cleanups.forEach(cleanup => cleanup()); this.clear(); }
 }

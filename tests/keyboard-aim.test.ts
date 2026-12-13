@@ -93,3 +93,18 @@ test('unlocked keyboard aim follows the last nonzero movement rather than a stal
   state.player.x = 1;
   assert.deepEqual(aim.update(state, still, false, false, visible), { x: 1 + point.x, z: point.z });
 });
+
+test('releasing a lock during input isolation preserves movement-facing until a new world', () => {
+  const state = fixture(), aim = new KeyboardAim();
+  aim.update(state, { x: 1, z: 0 }, true, false, visible);
+  assert.ok(aim.target(state));
+  aim.release();
+  assert.equal(aim.target(state), undefined);
+  state.phase = 'paused';
+  aim.update(state, still, false, false, visible);
+  state.phase = 'playing';
+  assert.deepEqual(aim.update(state, still, false, false, visible), { x: 5, z: 0 });
+  state.world = { ...state.world };
+  const fallback = aim.update(state, still, false, false, visible);
+  assert.ok(Math.abs(fallback.x) < 1e-9 && Math.abs(fallback.z + 5) < 1e-9);
+});

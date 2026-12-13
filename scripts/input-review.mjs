@@ -181,6 +181,17 @@ try {
   await advance(0.15);
   const lock = page.locator('.keyboard-target-label');
   const aimStatus = page.locator('[data-node="keyboard-aim"]');
+  // Establish a known last movement direction, then put the mouse opposite
+  // that direction without clicking. After a pause the lock must be gone,
+  // but a stationary keyboard dodge must still use the last movement.
+  const initial = (await snapshot()).player;
+  await page.keyboard.down('KeyW'); await page.keyboard.down('KeyD');
+  try {
+    await waitState(z => window.__ENDLESS_DUNGEON__.snapshot().player.z < z - 0.45, initial.z);
+  } finally { await page.keyboard.up('KeyD'); await page.keyboard.up('KeyW'); }
+  const facing = (await snapshot()).player;
+  const staleCursor = await project({ x: facing.x, z: facing.z + 4 });
+  await page.mouse.move(staleCursor.x, staleCursor.y);
   await page.keyboard.press('KeyR');
   await lock.waitFor({ state: 'visible', timeout: 45_000 });
   assert.match(await lock.textContent(), /LOCK/);
@@ -194,6 +205,14 @@ try {
   }, firstId, { timeout: 45_000 });
   assert.ok(fixture.ids.includes(Number(await lock.getAttribute('data-target-id'))));
   await page.screenshot({ path: new URL('keyboard-target.png', evidence).pathname, timeout: screenshotTimeout });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await lock.waitFor({ state: 'visible', timeout: 45_000 });
+  assert.ok(await aimStatus.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+  }), 'keyboard aim status must fit a smaller desktop');
+  await page.screenshot({ path: new URL('keyboard-target-1024.png', evidence).pathname, timeout: screenshotTimeout });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.keyboard.press('KeyC');
   await lock.waitFor({ state: 'detached', timeout: 45_000 });
   assert.match(await aimStatus.textContent(), /Facing aim/);
@@ -205,6 +224,14 @@ try {
   await page.keyboard.press('Escape');
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   assert.equal(await lock.count(), 0);
+  await page.waitForFunction(() => document.querySelector('[data-node="keyboard-aim"]')?.textContent?.includes('Facing aim'), null, { timeout: 45_000 });
+  const beforeDodge = (await snapshot()).player;
+  await page.keyboard.press('Space');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.dodge > 0);
+  await advance(0.4);
+  const afterDodge = (await snapshot()).player;
+  assert.ok(afterDodge.z < beforeDodge.z - 2, 'stationary keyboard dodge must follow remembered movement, not the stale cursor');
+  record('pause releases target and held input but preserves keyboard-facing dodge; aim status fits smaller desktop');
   await page.keyboard.press('KeyR');
   await lock.waitFor({ state: 'visible', timeout: 45_000 });
   const player = (await snapshot()).player;

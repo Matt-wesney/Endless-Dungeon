@@ -81,7 +81,7 @@ Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enem
 | **Esc** | Pause, go back from a nested menu, or close the current folio |
 | **Arrow keys / Home / End** in the pack | Inspect adjacent, first, or last items |
 
-Keyboard combat uses the last movement direction when no enemy is locked. Press R to cycle living, visible enemies within 12 meters and clear line of sight; C releases. A lock tracks a foe, not the projectile, and is lost on death, obstruction, leaving range/view, or a pause. It never moves you automatically or alters attack range. A mouse button returns control to pointer aim. Tab remains normal menu/browser focus navigation.
+Keyboard combat uses the last movement direction when no enemy is locked. Press R to cycle living, visible enemies within 12 meters and clear line of sight; C releases. A lock tracks a foe, not the projectile, and is lost on death, obstruction, leaving range/view, or a pause. It never moves you automatically or alters attack range. A mouse button returns control to pointer aim. Pause or a modal releases the lock and held keys, but preserves keyboard-facing aim; a new world resets the remembered movement direction. Tab remains normal menu/browser focus navigation.
 
 The interface pauses and isolates gameplay input while a blocking panel is open. Equipment, Talents and Chronicle share direct navigation. **Back / Escape** returns through nested menus; **Close** leaves the panel chain. Use **Save & return to title** in the pause menu to leave a run. Starting a new descent asks for confirmation before replacing an existing checkpoint.
 
