@@ -191,7 +191,13 @@ test('Hollow King crosses both thresholds under a real Nova without skipping a s
 
 test('late keeper status distinguishes pursuit, actual recovery, waiting, intent and transition', () => {
   const { game, boss, state } = encounter(6);
-  assert.equal(lateKeeperStatus(boss), 'Phase I · Awaiting challenger');
+  // The newly awakened keeper has already taken a real movement step after
+  // ward activation. A restored keeper, by contrast, starts idle at his spawn.
+  assert.equal(lateKeeperStatus(boss), 'Phase I · Pursuing');
+  const restored = new GameEngine(1);
+  assert.equal(restored.loadSave(game.serialize()), true);
+  const waitingBoss = restored.state.enemies.find(enemy => enemy.boss)!;
+  assert.equal(lateKeeperStatus(waitingBoss), 'Phase I · Awaiting challenger');
   advance(game, 0.05);
   assert.equal(lateKeeperStatus(boss), 'Phase I · Crown’s Edict');
   state.player.invulnerable = 20;
