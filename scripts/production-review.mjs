@@ -84,11 +84,66 @@ async function preset(value) {
   assert.equal((await settings()).quality, value);
   await rendered();
 }
+// This callback executes in the browser and uses read-only production state.
+// A stalled route must not gain extra wall time just because SwiftShader is slow.
+function waypointObservation(target) {
+  const state = window.__ENDLESS_DUNGEON__.snapshot();
+  const distance = Math.hypot(state.player.x - target.x, state.player.z - target.z);
+  const elapsed = state.time - target.startTime;
+  const status = state.phase !== 'playing' ? 'interrupted'
+    : elapsed > target.simulationBudget ? 'simulation-deadline'
+    : distance < 1.25 ? 'arrived'
+    : distance <= target.previousDistance - 0.45 ? 'progress'
+    : null;
+  return status ? { status, distance, elapsed, frame: state.frames, phase: state.phase,
+    x: state.player.x, z: state.player.z } : false;
+}
+
 async function clickGround(x, z) {
-  const point = await page.evaluate(({ x, z }) => window.__ENDLESS_DUNGEON__.project(x, z), { x, z });
+  const initial = await page.evaluate(({ x, z }) => {
+    const game = window.__ENDLESS_DUNGEON__;
+    const state = game.snapshot(), point = game.project(x, z);
+    const hit = document.elementFromPoint(point.x, point.y);
+    return { point, hit: hit?.id || hit?.tagName || null, phase: state.phase,
+      x: state.player.x, z: state.player.z, time: state.time, frame: state.frames };
+  }, { x, z });
+  const { point } = initial;
+  const attempt = { target: { x, z }, initial, samples: [], status: 'projected' };
+  (report.navigationAttempts ??= []).push(attempt);
+  checkpointReport();
+  console.log(`ROUTE start ${JSON.stringify({ target: attempt.target, initial })}`);
+  assert.equal(initial.phase, 'playing', 'Ground navigation requires an active descent');
   assert.ok(point.visible && point.x > 0 && point.x < page.viewportSize().width && point.y > 0 && point.y < page.viewportSize().height, `Ground point (${x},${z}) is visible`);
+  assert.equal(initial.hit, 'world-canvas', 'Projected ground click must reach the real canvas, not an overlay');
+  const started = Date.now();
   await page.mouse.click(point.x, point.y);
-  await waitState(target => { const p = window.__ENDLESS_DUNGEON__.snapshot().player; return Math.hypot(p.x - target.x, p.z - target.z) < 1.25; }, { x, z });
+  attempt.status = 'clicked'; checkpointReport();
+  let previousDistance = Math.hypot(initial.x - x, initial.z - z);
+  // Keep the previous 45s no-progress gate; only actual progress earns another
+  // window. Hard bounds: six simulation seconds and 150 wall seconds total.
+  // Arrival tolerance, quality, native input and all route waypoints are unchanged.
+  try {
+    for (;;) {
+      const remaining = 150_000 - (Date.now() - started);
+      assert.ok(remaining > 0, 'Ground route exceeded its absolute wall deadline');
+      const observation = await page.waitForFunction(waypointObservation, {
+        x, z, startTime: initial.time, previousDistance, simulationBudget: 6,
+      }, { timeout: Math.min(45_000, remaining) });
+      let sample;
+      try { sample = await observation.jsonValue(); } finally { await observation.dispose(); }
+      attempt.samples.push({ ...sample, wallMs: Date.now() - started });
+      attempt.status = sample.status; checkpointReport();
+      console.log(`ROUTE sample ${JSON.stringify(attempt.samples.at(-1))}`);
+      assert.ok(sample.status === 'arrived' || sample.status === 'progress',
+        `Ground route (${x},${z}) failed: ${JSON.stringify(sample)}`);
+      if (sample.status === 'arrived') break;
+      previousDistance = sample.distance;
+    }
+  } catch (error) {
+    attempt.status = 'failed'; attempt.error = String(error); attempt.wallMs = Date.now() - started;
+    checkpointReport();
+    throw error;
+  }
   // Finish the remaining path and camera follow before projecting another click.
   await rendered(3);
 }
