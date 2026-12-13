@@ -203,7 +203,9 @@ try {
   report.browser = browser.version();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await context.addInitScript(key => { if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ quality: 'high', volume: 0, reducedMotion: false, hudScale: 1, cameraShake: 1, cameraZoom: 1 })); }, SETTINGS_KEY);
-  if (targeted) await context.addInitScript(({ key, save }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, save); }, { key: SAVE_KEY, save: opening.save });
+  // The fresh title reads save availability at startup, so seed each independent shard before navigation.
+  const initialFixture = targeted || shard === 'chapters' ? opening : shard === 'finale' ? boss : null;
+  if (initialFixture) await context.addInitScript(({ key, save }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, save); }, { key: SAVE_KEY, save: initialFixture.save });
   page = await context.newPage();
   page.setDefaultTimeout(45_000);
   page.on('pageerror', error => report.errors.push(error.message));
