@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
-import { launchBrowser } from './browser-launch.mjs';
+import { execFileSync, spawn } from 'node:child_process';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 const base = 'http://127.0.0.1:4176';
@@ -158,38 +158,60 @@ try {
   await page.mouse.up({ button: 'right' });
   record('revoked pointer capture clears held actions before another release arrives');
 
-  // Advance north through the real Last Hearth until the first vigil is in view.
-  await page.keyboard.down('w');
-  await page.keyboard.down('d');
-  try {
-    await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.z <= 34);
-  } finally {
-    await page.keyboard.up('d'); await page.keyboard.up('w');
-  }
+  // Separate validated checkpoint fixture: the preceding pointer suite moves
+  // and dodges around the Hearth, so a coordinate-only walk did not reliably
+  // put the first vigil inside both the camera and its unobstructed aim range.
+  // This loads two real enemies through Continue, without a runtime mutation API.
+  const fixture = JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', 'scripts/keyboard-review-fixture.ts'], { encoding: 'utf8' }));
+  await context.close();
+  const targetContext = await browser.newContext({
+    viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1,
+    storageState: { cookies: [], origins: [{ origin: base, localStorage: [
+      { name: 'endless-dungeon:checkpoint:v1', value: fixture.save },
+      { name: 'endless-dungeon:settings:v1', value: JSON.stringify({ quality: 'low', volume: 0, reducedMotion: true }) },
+    ] }] },
+  });
+  page = await targetContext.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await navigateDocument(page, base);
+  await waitForGameReady(page);
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  await advance(0.15);
   const lock = page.locator('.keyboard-target-label');
   const aimStatus = page.locator('[data-node="keyboard-aim"]');
-  await page.keyboard.press('r');
-  await lock.waitFor({ state: 'visible', timeout: 10_000 });
+  await page.keyboard.press('KeyR');
+  await lock.waitFor({ state: 'visible', timeout: 45_000 });
   assert.match(await lock.textContent(), /LOCK/);
   assert.match(await aimStatus.textContent(), /Target locked/);
-  await page.screenshot({ path: new URL('keyboard-target.png', evidence).pathname });
-  await page.keyboard.press('c');
-  await lock.waitFor({ state: 'detached' });
+  const firstId = await lock.getAttribute('data-target-id');
+  assert.ok(fixture.ids.includes(Number(firstId)), 'a real loaded enemy owns the lock');
+  await page.keyboard.press('KeyR');
+  await page.waitForFunction(id => {
+    const marker = document.querySelector('.keyboard-target-label');
+    return marker && !marker.hidden && marker.dataset.targetId !== id;
+  }, firstId, { timeout: 45_000 });
+  assert.ok(fixture.ids.includes(Number(await lock.getAttribute('data-target-id'))));
+  await page.screenshot({ path: new URL('keyboard-target.png', evidence).pathname, timeout: screenshotTimeout });
+  await page.keyboard.press('KeyC');
+  await lock.waitFor({ state: 'detached', timeout: 45_000 });
   assert.match(await aimStatus.textContent(), /Facing aim/);
-  await page.keyboard.press('r');
-  await lock.waitFor({ state: 'visible' });
+  await page.keyboard.press('KeyR');
+  await lock.waitFor({ state: 'visible', timeout: 45_000 });
   await page.keyboard.press('Escape');
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'paused');
-  await lock.waitFor({ state: 'detached' });
+  await lock.waitFor({ state: 'detached', timeout: 45_000 });
   await page.keyboard.press('Escape');
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   assert.equal(await lock.count(), 0);
-  await page.keyboard.press('r');
-  await lock.waitFor({ state: 'visible' });
-  const aimAt = await project({ x: (await snapshot()).player.x, z: (await snapshot()).player.z + 2 });
+  await page.keyboard.press('KeyR');
+  await lock.waitFor({ state: 'visible', timeout: 45_000 });
+  const player = (await snapshot()).player;
+  const aimAt = await project({ x: player.x, z: player.z + 2 });
   await page.mouse.click(aimAt.x, aimAt.y, { button: 'right' });
-  await lock.waitFor({ state: 'detached' });
-  record('real enemy lock, labeled marker, explicit release, pause clearing, and mouse takeover');
+  await lock.waitFor({ state: 'detached', timeout: 45_000 });
+  record('loaded real enemies cycle, show their identity, release explicitly, clear on pause and yield to mouse input');
 
   assert.deepEqual(errors, [], `Runtime errors: ${errors.join('\n')}`);
   await writeFile(new URL('input-review-report.json', evidence), JSON.stringify({ passed: true, checks, errors, browser: browser.version(), renderer: 'software SwiftShader; input regression evidence, not a hardware benchmark', finalSnapshot: await snapshot() }, null, 2));
