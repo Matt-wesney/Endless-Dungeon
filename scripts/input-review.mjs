@@ -75,6 +75,16 @@ try {
     return state.phase === 'playing' && state.time > 0.1;
   });
 
+  // Use the existing read-only production diagnostics, with no fixture mutation.
+  await startRoute();
+  await page.keyboard.press('Z');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.attack > 0);
+  await assertStopped(position(await snapshot()));
+  await page.keyboard.press('X');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.lance > 0);
+  await waitReleased();
+  record('keyboard Cleave and Lance execute and release without a mouse attack; Z cancels a click route');
+
   await startRoute();
   await aimNearby();
   await page.keyboard.down('Shift');
@@ -147,6 +157,39 @@ try {
   await waitReleased();
   await page.mouse.up({ button: 'right' });
   record('revoked pointer capture clears held actions before another release arrives');
+
+  // Advance north through the real Last Hearth until the first vigil is in view.
+  await page.keyboard.down('w');
+  await page.keyboard.down('d');
+  try {
+    await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.z <= 34);
+  } finally {
+    await page.keyboard.up('d'); await page.keyboard.up('w');
+  }
+  const lock = page.locator('.keyboard-target-label');
+  const aimStatus = page.locator('[data-node="keyboard-aim"]');
+  await page.keyboard.press('r');
+  await lock.waitFor({ state: 'visible', timeout: 10_000 });
+  assert.match(await lock.textContent(), /LOCK/);
+  assert.match(await aimStatus.textContent(), /Target locked/);
+  await page.screenshot({ path: new URL('keyboard-target.png', evidence).pathname });
+  await page.keyboard.press('c');
+  await lock.waitFor({ state: 'detached' });
+  assert.match(await aimStatus.textContent(), /Facing aim/);
+  await page.keyboard.press('r');
+  await lock.waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'paused');
+  await lock.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  assert.equal(await lock.count(), 0);
+  await page.keyboard.press('r');
+  await lock.waitFor({ state: 'visible' });
+  const aimAt = await project({ x: (await snapshot()).player.x, z: (await snapshot()).player.z + 2 });
+  await page.mouse.click(aimAt.x, aimAt.y, { button: 'right' });
+  await lock.waitFor({ state: 'detached' });
+  record('real enemy lock, labeled marker, explicit release, pause clearing, and mouse takeover');
 
   assert.deepEqual(errors, [], `Runtime errors: ${errors.join('\n')}`);
   await writeFile(new URL('input-review-report.json', evidence), JSON.stringify({ passed: true, checks, errors, browser: browser.version(), renderer: 'software SwiftShader; input regression evidence, not a hardware benchmark', finalSnapshot: await snapshot() }, null, 2));

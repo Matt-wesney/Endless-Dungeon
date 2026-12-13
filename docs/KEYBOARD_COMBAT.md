@@ -1,0 +1,17 @@
+# Keyboard combat and target selection
+
+This pass implements the keyboard-combat portion of the accessibility roadmap. It is not a claim of complete accessibility, controller support, full remapping, or final combat tuning.
+
+## Design
+
+- Preserve the mouse path: left click follows/strikes or moves; right click casts. Z (Cleave) and X (Ember Lance) send the same ordinary InputFrame attack/lance flags, including hold-to-repeat and normal cooldown, mana, interruption and collision behavior.
+- R cycles living candidates at most 12 meters away, in view and with unobstructed ground line of sight. The first candidate is nearest, ties use stable enemy IDs; subsequent presses advance and wrap. No automatic acquisition after release, invalidation or death. C releases, even if cycle is pressed in the same frame.
+- Movement stores a facing direction independently of pointer position. A keyboard lock tracks the selected enemy's position but never chases it, changes projectile trajectories, changes damage, or bypasses collision. Without a lock, keyboard attacks use the last movement direction (or current facing if the player has not moved).
+- Any actual mouse button takes priority over keyboard attacks in that sample, releases lock and returns to pointer aim. Incidental pointer motion does not break a lock. Pause, blur, visibility changes, chapter replacement, death and input clear invalidate transient aim. Repeated keydowns after clearing cannot restart a held key until a new press. Tab, browser modifier shortcuts and text fields are not repurposed.
+- One static text/diamond label marks the selected enemy; HUD status distinguishes facing from lock. No new GPU meshes or per-enemy persistent resources. Only the current lock needs visibility/LOS validation per sample; cycling scans the existing enemy list once per press. No save/schema/dependency changes.
+
+## Evidence gates
+
+New focused tests cover deterministic cycle order, selection eligibility, live tracking, loss, release priority, world identity and movement-facing fallback. The existing production browser input suite now also checks keyboard cast/release, route cancellation, live target selection, explicit release, pause and mouse takeover, and captures the actual target label.
+
+The isolated target-selection checks were executed using the new implementation with TypeScript annotations removed and the repository's floor/line-of-sight functions. The complete canonical typecheck, simulation suite, production build and browser checks require the GitHub Actions environment: repository cloning/dependency installation were unavailable locally. Review the keyboard-target capture and guide at smaller desktop viewports before accepting; no claim of visual acceptance or representative player accessibility is made.

@@ -225,7 +225,9 @@ async function boot(): Promise<void> {
       if (event.type === 'chapter') ui.toast(`Chapter ${CHAPTERS[engine.state.chapter].numeral} · ${event.text}`);
       if (event.type === 'save') save();
     }
-    renderer.render(engine.state, dt);
+    const keyboardTarget = input.keyboardTarget(engine.state);
+    renderer.render(engine.state, dt, keyboardTarget?.id, input.keyboardAiming);
+    ui.setKeyboardAim(engine.state.phase === 'playing' && input.keyboardAiming, Boolean(keyboardTarget));
     audio.setActive(engine.state.phase === 'playing'); audio.update(engine.state, dt);
     uiElapsed += dt; saveElapsed += dt;
     if (uiElapsed >= 0.045) { ui.update(engine.state, uiElapsed); uiElapsed = 0; }

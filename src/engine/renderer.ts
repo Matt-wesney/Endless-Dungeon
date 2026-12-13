@@ -244,7 +244,7 @@ export class DungeonRenderer {
     this.renderer.renderLists.dispose();
   }
 
-  render(state: GameState, dt: number): void {
+  render(state: GameState, dt: number, keyboardTargetId?: number, keyboardAiming = false): void {
     if (this.worldReference !== state.world) this.loadWorld(state);
     // Pause the entire presentation clock, not only the simulation/atmosphere.
     // This preserves frozen windups, particles, corpses, water, and light phases.
@@ -277,14 +277,14 @@ export class DungeonRenderer {
       this.settings.quality, this.height * this.renderer.getPixelRatio(), menu || state.phase === 'playing');
     this.dust.position.set(this.target.x, motion ? Math.sin(this.totalTime * 0.09) * 1.5 : 0, this.target.z);
     this.dust.rotation.y = motion ? this.totalTime * 0.003 : 0;
-    this.cursor.visible = !menu && state.phase === 'playing' && this.cursorPoint !== null;
+    this.cursor.visible = !menu && !keyboardAiming && state.phase === 'playing' && this.cursorPoint !== null;
     if (this.cursorPoint) this.cursor.position.set(this.cursorPoint.x, 0.05, this.cursorPoint.z);
     this.syncActors(state, dt);
     this.syncEffects(state);
     this.syncProjectiles(state);
     this.syncLoot(state);
     this.updateParticles(dt);
-    this.updateLabels(state);
+    this.updateLabels(state, keyboardTargetId);
     this.grade.uniforms.time.value = motion ? this.totalTime : 0;
     this.renderer.info.reset();
     this.composer.render(dt);
@@ -474,7 +474,7 @@ export class DungeonRenderer {
     return element;
   }
 
-  private updateLabels(state: GameState): void {
+  private updateLabels(state: GameState, keyboardTargetId?: number): void {
     const active = new Set<string>();
     if (state.phase === 'menu') { this.labelsRoot.hidden = true; return; }
     this.labelsRoot.hidden = false;
@@ -493,6 +493,19 @@ export class DungeonRenderer {
         let name = label.querySelector('b'); if (!name) { name = document.createElement('b'); label.append(name); }
         name.textContent = enemy.name;
       }
+    }
+    const keyboardTarget = state.phase === 'playing' && keyboardTargetId !== undefined
+      ? state.enemies.find(enemy => enemy.id === keyboardTargetId && enemy.hp > 0) : undefined;
+    if (keyboardTarget) {
+      const id = 'keyboard-target'; active.add(id);
+      const point = this.project(keyboardTarget.x, keyboardTarget.z, 0.1);
+      const label = this.label(id, 'keyboard-target-label');
+      if (!label.firstChild) label.append(document.createElement('span'));
+      const copy = `◆ LOCK · ${keyboardTarget.name}`;
+      if (label.firstChild!.textContent !== copy) label.firstChild!.textContent = copy;
+      label.dataset.targetId = String(keyboardTarget.id);
+      label.hidden = !point.visible;
+      label.style.transform = `translate(${point.x}px,${point.y}px)`;
     }
     const nearbyLoot = state.loot.filter(drop => drop.item && Math.hypot(drop.x - state.player.x, drop.z - state.player.z) <= 11)
       .sort((a, b) => Number(Boolean(getLegendaryPotion(b.item?.power))) - Number(Boolean(getLegendaryPotion(a.item?.power))) || a.id - b.id);

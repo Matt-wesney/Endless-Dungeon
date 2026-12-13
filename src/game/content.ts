@@ -61,8 +61,8 @@ export const CHAPTERS: readonly Chapter[] = [
 ];
 
 export const SKILLS: readonly Skill[] = [
-  { id: 'attack', name: 'Cleave', key: 'LMB', description: 'Sweep a broad arc in front of you. Generates a little ember on contact.', cooldown: 0.48, cost: 0 },
-  { id: 'lance', name: 'Ember Lance', key: 'RMB', description: 'Launch a piercing lance of furnace fire. Hits up to three enemies.', cooldown: 1.05, cost: 15 },
+  { id: 'attack', name: 'Cleave', key: 'LMB / Z', description: 'Sweep a broad arc in front of you. Generates a little ember on contact.', cooldown: 0.48, cost: 0 },
+  { id: 'lance', name: 'Ember Lance', key: 'RMB / X', description: 'Launch a piercing lance of furnace fire. Hits up to three enemies.', cooldown: 1.05, cost: 15 },
   { id: 'nova', name: 'Cinder Nova', key: 'Q', description: 'Release an expanding blast, damaging and staggering nearby enemies.', cooldown: 6.8, cost: 28 },
   { id: 'dodge', name: 'Ashstep', key: 'SPACE', description: 'Dodge in your movement direction. Briefly evade incoming damage.', cooldown: 1.55, cost: 0 },
   { id: 'potion', name: 'Restorative Flask', key: 'F', description: 'Restore 60% of maximum health. Replenish at bound ward-seals.', cooldown: 3, cost: 0 },
