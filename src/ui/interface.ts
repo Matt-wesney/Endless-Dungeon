@@ -1,5 +1,6 @@
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, ITEM_POWERS, SKILLS, TALENTS } from '../game/content';
 import { getFlaskRefillPrompt, getInteraction } from '../game/interaction';
+import { lateKeeperStatus } from '../game/late-keeper-patterns';
 import { salvageValue, skillCooldown } from '../game/progression';
 import { equippedPotion, flaskResultText, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_ROLES } from '../game/legendary-potions';
 import type { GameEvent, GameState, Item } from '../game/types';
@@ -340,7 +341,7 @@ export class GameUI {
     this.node('boss').hidden = !boss || isMenu;
     if (boss) {
       this.text('boss-name', boss.name);
-      this.text('boss-title', chapter.bossTitle);
+      this.text('boss-title', state.chapter >= 3 ? lateKeeperStatus(boss) : chapter.bossTitle);
       this.node('boss-fill').style.width = `${percent(boss.hp, boss.maxHp)}%`;
       this.node('boss-hp').setAttribute('aria-label', `${boss.name}, ${Math.ceil(percent(boss.hp, boss.maxHp))} percent health`);
       this.node('boss-hp').setAttribute('aria-valuemin', '0');
