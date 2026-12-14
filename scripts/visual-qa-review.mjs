@@ -172,6 +172,61 @@ try {
     renderer.setSettings({ quality: 'high', reducedMotion: false, cameraShake: 0, cameraZoom: 1 });
   }, chapters[1].save);
   await freezeCheck('05-archive-paused', 'Earned Chapter II checkpoint used as a controlled paused fixture; water, portal, practical lights and sculpture must all remain stationary.');
+  // Authoritative pressure triggers, not hand-constructed telegraphs. Verify all
+  // four static rings per realm and the actual moving danger cue in the live scene.
+  for (const [chapter, name] of [[1, 'archive-drain'], [2, 'furnace-vent']]) {
+    const fixture = await page.evaluate(async ({ chapter, save }) => {
+      const { engine, renderer } = window.__ED_DEV__;
+      const { pressureSites } = await import('/src/game/realm-pressure.ts');
+      if (!engine.loadSave(save)) throw Error('Valid realm checkpoint failed to restore');
+      engine.state.enemies = [];
+      const sites = pressureSites(chapter);
+      const site = sites[0];
+      Object.assign(engine.state.player, { x: site.x, z: site.z, invulnerable: 0 });
+      engine.resume();
+      engine.tick(1 / 60);
+      const warning = engine.state.effects.find(effect => effect.environmental === site.kind);
+      if (!warning || warning.kind !== 'telegraph') throw Error('Pressure warning did not activate through simulation');
+      for (const event of engine.drainEvents()) renderer.handleEvent(event);
+      engine.pause();
+      renderer.setSettings({ quality: 'balanced', reducedMotion: true, cameraShake: 0, cameraZoom: 1 });
+      return { site, sites, warning };
+    }, { chapter, save: chapters[chapter].save });
+    await rendered(3);
+    const geometry = await page.evaluate(({ sites, warning }) => {
+      const { engine, renderer } = window.__ED_DEV__;
+      return {
+        rings: sites.map(site => {
+          const mesh = renderer.scene.getObjectByName(site.id);
+          return mesh ? { id: mesh.name, x: mesh.position.x, z: mesh.position.z, radius: mesh.scale.x } : null;
+        }),
+        cues: renderer.scene.children.filter(object => object.isGroup
+          && object.position.x === warning.x && object.position.z === warning.z
+          && object.position.y === 0.06 && object.scale.x === warning.radius)
+          .map(group => ({ radius: group.scale.x, outline: group.children[0]?.material?.opacity })),
+        remaining: engine.state.effects.find(effect => effect.id === warning.id)?.delay,
+      };
+    }, fixture);
+    assert.deepEqual(geometry.rings, fixture.sites.map(({ id, x, z, radius }) => ({ id, x, z, radius })));
+    assert.equal(geometry.cues.length, 1, 'Exactly one rendered warning represents the active machinery');
+    assert.equal(geometry.cues[0].radius, fixture.site.radius);
+    assert.ok(geometry.cues[0].outline > 0.5, 'Warning outline remains visible with reduced motion');
+    assert.equal(geometry.remaining, fixture.warning.delay, 'Paused warning does not count down');
+    await capture('08-' + name, 'Controlled checkpoint with a genuine proximity-triggered pressure warning; all four static footprints and the active live cue match simulation coordinates.');
+    const damage = await page.evaluate(({ site }) => {
+      const { engine } = window.__ED_DEV__;
+      const player = engine.state.player;
+      const before = player.hp;
+      const expected = Math.max(1, Math.round(site.damage * 100 / (100 + player.armor * 2)));
+      engine.resume();
+      for (let i = 0; i < Math.ceil((site.warning + 0.1) * 60); i++) engine.tick(1 / 60);
+      engine.pause();
+      return { actual: before - player.hp, expected };
+    }, fixture);
+    assert.equal(damage.actual, damage.expected, 'Visible pressure warning resolves to one armor-adjusted hit');
+    await record(name + ': four world meshes, live reduced-motion warning, paused timer and one authoritative damage burst');
+  }
+
   // Controlled weapon fixtures use the real item factory and equipment API; only
   // placement and enemy setup are artificial. Inspect the actual held geometry and
   // capture signature particles from genuine skill events, not mocked screenshots.

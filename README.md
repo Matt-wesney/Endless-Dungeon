@@ -58,6 +58,8 @@ Begin at **the Last Hearth**, a safe arrival below the cathedral. The nearby lec
 
 Clear the guardians around each ward-seal. Approach a seal and press **E** to bind it and establish a checkpoint. Three bound seals wake the chapter's keeper. Defeat the keeper, reach the open descent gate, and press **E** to continue. Each chapter also contains two memories and a guarded reliquary; these rewards are optional and persist through checkpoint recovery.
 
+In the Drowned Archive and Cinderworks, marked floor drains and furnace vents prime when you approach. Their bright rings and distinct warning sounds precede a single pressure burst; leave the ring before it resolves. Wards and arrival checkpoints are outside these machinery footprints. The Archivist and Furnace Saint each cycle three named, committed attack patterns with explicit recovery windows and a second-phase variation. See [the realm-pressure production note](docs/REALM_PRESSURE.md) for mechanics and verification limits.
+
 Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enemies, and Cinder Nova when you need space. Dodge away from marked attacks and use a flask before the next hit becomes fatal. Equipment and talent choices improve the Ashwarden as the descent continues.
 
 ### Controls

@@ -1,5 +1,6 @@
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, ITEM_POWERS, SKILLS, TALENTS } from '../game/content';
 import { getFlaskRefillPrompt, getInteraction } from '../game/interaction';
+import { keeperPatternName } from '../game/keeper-patterns';
 import { equippedLegendaryWeapon, legendaryWeapon } from '../game/legendary-weapons';
 import { salvageValue, skillCooldown } from '../game/progression';
 import { equippedPotion, flaskResultText, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_ROLES } from '../game/legendary-potions';
@@ -347,7 +348,8 @@ export class GameUI {
     this.node('boss').hidden = !boss || isMenu;
     if (boss) {
       this.text('boss-name', boss.name);
-      this.text('boss-title', chapter.bossTitle);
+      const windupName = boss.mode === 'windup' ? keeperPatternName(state.chapter, boss.pattern - 1) : undefined;
+      this.text('boss-title', windupName ?? chapter.bossTitle);
       this.node('boss-fill').style.width = `${percent(boss.hp, boss.maxHp)}%`;
       this.node('boss-hp').setAttribute('aria-label', `${boss.name}, ${Math.ceil(percent(boss.hp, boss.maxHp))} percent health`);
       this.node('boss-hp').setAttribute('aria-valuemin', '0');
@@ -518,7 +520,7 @@ export class GameUI {
 
   private updateFieldGuide(): void {
     const state = this.state;
-    const hidden = !state || state.phase !== 'playing' || state.chapter !== 0 || this.hintsDismissed;
+    const hidden = !state || state.phase !== 'playing' || state.chapter > 2 || this.hintsDismissed;
     this.node('controls-hint').hidden = hidden;
     if (!state || hidden) return;
     let title = 'Find the cathedral path';
@@ -527,6 +529,9 @@ export class GameUI {
     if (player.hp < player.maxHp * 0.55 && player.potions > 0) {
       title = 'Keep the fire alive';
       copy = equippedPotion(player) ? '<kbd>F</kbd> invokes your equipped legendary flask. Check its effect and shared charges.' : '<kbd>F</kbd> drinks a restorative flask. Heal before the next blow lands.';
+    } else if (state.chapter === 1 || state.chapter === 2) {
+      title = state.objective.bossDefeated ? 'Carry the fire onward' : state.chapter === 1 ? 'Pressure beneath the archive' : 'Listen to the furnace';
+      copy = state.objective.bossDefeated ? 'Find the open descent gate and press <kbd>E</kbd> to continue.' : state.objective.bossAwake ? 'Leave marked ground and strike during the keeper’s recovery.' : 'Floor grates warn before bursting. Leave the bright ring or evade with <kbd>SPACE</kbd>. Wards remain safe from machinery.';
     } else if (player.talentPoints > 0 && !this.openedTalents) {
       title = 'An ember earned';
       copy = '<kbd>T</kbd> opens your talents. Choose Steel, Ember, or Veil to shape your descent.';
@@ -858,7 +863,7 @@ export class GameUI {
         <li><span>03</span><div><strong>Face the keeper</strong><p>Three bound wards wake the chapter’s keeper. Leave marked danger, strike during recovery, then use <kbd>E</kbd> at the open descent gate.</p></div></li>
       </ol><div class="ed-guide-recovery">${icon('flask')}<div><strong>A way back to the fire</strong><p>Press <kbd>F</kbd> to heal. Equip a legendary flask in the relic slot to change this ability; its tooltip shows its effects. At a safe, bound ward, <kbd>E</kbd> refills flasks for ${FLASK_REFILL_COST} gold. Death retains progression and returns you to your checkpoint; encounters reset.</p></div></div><p class="ed-guide-optional">Memories and guarded caches are optional. The western Keeper’s Passage leads to Sister Ilyra’s reliquary.</p></section>
       <section class="ed-controls-list ed-guide-controls" aria-labelledby="ed-guide-controls"><h3 id="ed-guide-controls">Controls</h3>${this.controls()}</section></div>
-      <div class="ed-guide-footer"><div><strong>Opening field notes</strong><p>Contextual hints in Chapter I. You can bring them back here after dismissing them.</p></div><button class="ed-button" data-action="toggle-guide" data-focus-key="toggle-guide" aria-pressed="${!this.hintsDismissed}">${this.hintsDismissed ? 'Show field notes' : 'Hide field notes'} ${icon(this.hintsDismissed ? 'eye' : 'close')}</button></div>
+      <div class="ed-guide-footer"><div><strong>Opening field notes</strong><p>Contextual hints in Chapters I–III. You can bring them back here after dismissing them.</p></div><button class="ed-button" data-action="toggle-guide" data-focus-key="toggle-guide" aria-pressed="${!this.hintsDismissed}">${this.hintsDismissed ? 'Show field notes' : 'Hide field notes'} ${icon(this.hintsDismissed ? 'eye' : 'close')}</button></div>
       <p class="ed-guide-support">Play in a desktop browser with WebGL2, a keyboard, and a mouse. Touch and controller controls are not available. Progress stays in this browser; use <strong>Save & return to title</strong> before leaving a descent.</p>`;
   }
 
@@ -988,6 +993,12 @@ export class GameUI {
       }
       ctx.restore();
     }
+    for (const effect of state.effects) {
+      if (!effect.environmental || effect.remaining <= 0) continue;
+      ctx.save(); ctx.beginPath(); ctx.setLineDash([2, 2]); ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#f1cf91'; ctx.arc(x(effect.x), z(effect.z), effect.radius * scale, 0, Math.PI * 2);
+      ctx.stroke(); ctx.restore();
+    }
     for (const enemy of state.enemies) {
       if (enemy.hp <= 0 || Math.hypot(enemy.x - state.player.x, enemy.z - state.player.z) > 15) continue;
       ctx.beginPath();
@@ -1019,7 +1030,7 @@ export class GameUI {
     ctx.fill();
     ctx.restore();
     const region = state.world.regions.find((entry) => entry.id === state.discovery.currentRegionId);
-    canvas.setAttribute('aria-label', `Map of ${region?.name ?? CHAPTERS[state.chapter]!.title}. ${state.objective.seals} of ${state.objective.totalSeals} wards bound. Diamonds are wards, boxes are caches, and parchment marks are memories. Your facing direction is shown by the arrow.`);
+    canvas.setAttribute('aria-label', `Map of ${region?.name ?? CHAPTERS[state.chapter]!.title}. ${state.objective.seals} of ${state.objective.totalSeals} wards bound. Diamonds are wards, boxes are caches, and parchment marks are memories. Dashed circles mark active machinery warnings. Your facing direction is shown by the arrow.`);
   }
 
   private onClick(event: MouseEvent): void {

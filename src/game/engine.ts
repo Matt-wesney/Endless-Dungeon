@@ -10,6 +10,8 @@ import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, It
 import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
 import { getFlaskRefillPrompt, getInteraction } from './interaction';
+import { RealmPressure } from './realm-pressure';
+import { planKeeperPattern } from './keeper-patterns';
 
 const STEP = 1 / 60;
 const ENEMY_BASE = {
@@ -31,6 +33,7 @@ interface Navigation { path: Vec2[]; nextUpdate: number }
 export class GameEngine {
   state: GameState;
   private random: Random;
+  private readonly realmPressure = new RealmPressure();
   private nextId = 1;
   private accumulator = 0;
   private events: GameEvent[] = [];
@@ -77,6 +80,7 @@ export class GameEngine {
 
   private resetTransient(): void {
     this.accumulator = 0;
+    this.realmPressure.reset();
     this.pendingActions = [];
     this.charges.clear(); this.navigation.clear(); this.alerted.clear();
     this.playerPath = []; this.playerStuckTime = 0; this.moveTarget = null; this.pendingCleave = null;
@@ -207,6 +211,7 @@ export class GameEngine {
     if (state.phase === 'playing') this.updateEnemies(dt);
     if (state.phase === 'playing') this.updateProjectiles(dt);
     if (state.phase === 'playing') this.updateEffects(dt);
+    if (state.phase === 'playing') this.updateRealmPressure(dt);
     if (state.phase === 'playing') this.collectLoot(1.65);
     state.enemies = state.enemies.filter(enemy => enemy.hp > 0);
     state.projectiles = state.projectiles.filter(projectile => projectile.life > 0);
@@ -395,6 +400,15 @@ export class GameEngine {
     };
     this.state.effects.push(effect);
     return effect;
+  }
+
+  private updateRealmPressure(dt: number): void {
+    for (const site of this.realmPressure.tick(this.state.world, this.state.player, dt)) {
+      this.effect('telegraph', site, site.radius, site.warning + 0.38, site.color, {
+        delay: site.warning, damage: site.damage, hostile: true, environmental: site.kind,
+      });
+      this.emit({ type: 'cast', kind: site.kind, x: site.x, z: site.z });
+    }
   }
 
   private markDanger(enemy: Enemy, point: Vec2, radius: number, delay: number, damage: number, linger = 0, innerRadius = 0, shape: { angle?: number; arc?: number } = {}): void {
@@ -599,18 +613,18 @@ export class GameEngine {
         }
         break;
       case 1:
-        pools(harder ? 3 : 2, 2.15, 2.4);
-        if (pattern % 2 === 1) fan(5, 1.5, 0.8, enemy.angle, 7.5);
-        enemy.cooldown = harder ? 3 : 3.6;
+      case 2: {
+        const plan = planKeeperPattern(this.state.world, this.state.chapter, pattern, harder, enemy, player, enemy.angle);
+        for (const strike of plan.strikes) {
+          if (strike.kind === 'fan') fan(strike.count, strike.spread, strike.delay, strike.angle, strike.speed);
+          else this.markDanger(enemy, strike.point, strike.radius, strike.delay, enemy.damage * strike.damageScale,
+            strike.linger, strike.innerRadius, { angle: strike.angle, arc: strike.arc });
+        }
+        enemy.windup = plan.windup;
+        enemy.cooldown = plan.cooldown;
+        this.emit({ type: 'cast', kind: plan.cue, text: plan.name, x: enemy.x, z: enemy.z });
         break;
-      case 2:
-        if (pattern % 2 === 0) {
-          for (let i = 0; i < 4; i++) {
-            const angle = i * Math.PI / 2 + (harder ? Math.PI / 4 : 0);
-            this.markDanger(enemy, { x: enemy.x + Math.sin(angle) * 4, z: enemy.z + Math.cos(angle) * 4 }, 2.1, 1.15, enemy.damage * 0.75, 2.1);
-          }
-        } else this.markDanger(enemy, enemy, 4.4, 1.25, enemy.damage * 1.5);
-        break;
+      }
       case 3:
         if (pattern % 3 === 0) this.pendingActions.push({ sourceId: enemy.id, delay: 0.8, type: 'summon', angle: 0, damage: 0, count: harder ? 3 : 2, spread: 0, speed: 0 });
         fan(harder ? 7 : 5, 1.8);
@@ -694,7 +708,7 @@ export class GameEngine {
       if (effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
       if (effect.delay > 0) {
         const source = effect.hostile ? this.state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0) : null;
-        if (effect.hostile && (!source || source.stun > 0.3)) { effect.remaining = 0; continue; }
+        if (effect.hostile && !effect.environmental && (!source || source.stun > 0.3)) { effect.remaining = 0; continue; }
         effect.delay = Math.max(0, effect.delay - dt);
         if (effect.delay > 0) continue;
         effect.kind = effect.interval > 0 ? 'hazard' : 'shockwave';

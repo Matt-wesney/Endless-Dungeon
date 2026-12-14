@@ -488,6 +488,7 @@ export class DungeonRenderer {
       }
       if (event.kind === 'dodge') this.emit(x, 0.2, z, 18, 0xa7b2b5, 1.5);
       if (event.kind === 'potion' && !event.color) this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
+      if (event.kind === 'archive-pressure' || event.kind === 'furnace-pressure') this.emit(x, 0.15, z, 10, event.kind === 'archive-pressure' ? 0x86cdd0 : 0xf4b275, 0.8);
     }
     if (['seal', 'boss-kill', 'level-up'].includes(event.type)) this.emit(x, 0.9, z, 90, 0xecc577, 4);
     if (event.type === 'memory' || event.type === 'cache') this.emit(x, 0.9, z, 24, 0xe1c58a, 1.2);

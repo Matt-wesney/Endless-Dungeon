@@ -120,6 +120,8 @@ export interface AreaEffect extends Vec2 {
   angle: number; arc: number; duration: number; remaining: number; delay: number;
   hostile: boolean; damage: number; color: number; sourceId: number;
   pulse: number; interval: number; triggered: boolean;
+  /** Authored ground machinery has no living enemy source to interrupt. */
+  environmental?: 'archive-pressure' | 'furnace-pressure';
 }
 export interface LootDrop extends Vec2 {
   id: number; kind: 'item' | 'gold' | 'flask'; item?: Item; amount: number;

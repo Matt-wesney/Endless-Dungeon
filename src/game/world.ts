@@ -22,6 +22,10 @@ const REGION_NAMES: readonly (readonly string[])[] = [
   ['The Fallen Watch', 'The Meridian Hall', 'The Lower Firmament', 'The Moonless Treasury', 'The Empty Observatory', 'The Star Bridge', 'The Sentinel’s Approach', 'The False Heaven'],
   ['The Last Petition', 'The Gilded Aisle', 'The Sevenfold Crossing', 'The King’s Reliquary', 'The Hall of Promises', 'The Final Procession', 'The Hollow Throne'],
 ];
+const LOCAL_REGION_SUBTITLES: Readonly<Record<number, readonly string[]>> = {
+  1: ['Dry ground · The last surviving entry record', 'Leaking census drains · Leave marked ground', 'Open crossing · Watch ranged threats', 'Inkbound sluice · The erased names', 'Bronze outlet · A guarded reliquary', 'Upper drains · Space to evade', 'The Archivist · Move between volleys'],
+  2: ['Cold iron · A moment before the heat', 'Roster exhaust · Watch the floor grates', 'Open gantries · Make room to evade', 'Quenched vents · Do not linger', 'Workshop exhaust · A guarded relic', 'Relief valves · Watch their warning rings', 'The furnace throat · Prepare for heavy slams', 'The Saint · Strike between the breaths'],
+};
 const MEMORY_POSITIONS: readonly (readonly Vec2[])[] = [
   [{ x: -5, z: 43 }, { x: -30, z: 21 }],
   [{ x: -4, z: 27 }, { x: -19, z: -5 }],
@@ -70,14 +74,14 @@ export function createWorld(chapter: number, seed: number): WorldLayout {
   world.regions = rooms.map((room, index) => ({
     id: room.regionId!, name: REGION_NAMES[chapter]![index]!, x: room.x, z: room.z, roomIds: [room.id],
     kind: chapter === 0 && index === 7 ? 'sanctuary' : chapter === 0 && index === 10 ? 'treasure' : room.kind === 'sanctum' ? 'boss' : room.kind === 'corridor' ? 'passage' : 'combat',
-    subtitle: chapter === 0 && index === 7 ? 'A final warmth before the descent' : chapter === 0 && index === 10 ? 'Optional guardian · A forgotten relic' : room.kind === 'sanctum' ? 'The keeper of the Ember Seal' : 'Beneath the buried city',
+    subtitle: chapter === 0 && index === 7 ? 'A final warmth before the descent' : chapter === 0 && index === 10 ? 'Optional guardian · A forgotten relic' : LOCAL_REGION_SUBTITLES[chapter]?.[index] ?? (room.kind === 'sanctum' ? 'The keeper of the Ember Seal' : 'Beneath the buried city'),
   }));
   const memories = MEMORIES.filter(memory => memory.chapter === chapter);
   memories.forEach((memory, index) => world.interactables.push({ id: memory.id, kind: 'memory', memoryId: memory.id, ...MEMORY_POSITIONS[chapter]![index]!, name: memory.title, description: 'A fragment of Vesper’s past. Remember it in your journal.', radius: 2.5, used: false }));
   const cachePosition = CACHE_POSITIONS[chapter]!;
   world.interactables.push({
     id: `c${chapter + 1}-cache-reliquary`, kind: 'cache', ...cachePosition,
-    name: chapter === 0 ? 'Ilyra’s Reliquary' : 'Sealed Reliquary', description: 'A guarded relic with a power that changes one of your skills.', radius: 2.5, used: false,
+    name: chapter === 0 ? 'Ilyra’s Reliquary' : chapter === 1 ? 'The Notary’s Strongbox' : chapter === 2 ? 'The Seventh Shift’s Reliquary' : 'Sealed Reliquary', description: 'A guarded relic with a power that changes one of your skills.', radius: 2.5, used: false,
     reward: { gold: 45 + chapter * 20, power: CACHE_POWERS[chapter]! },
     guardEncounterIds: [`c${chapter + 1}-cache-guardian`, ...(chapter === 0 ? ['c1-cache-retinue'] : [])],
   });
@@ -98,12 +102,12 @@ export function createWorld(chapter: number, seed: number): WorldLayout {
     world.encounters.push({ id: 'c1-broken-nave', x: -2, z: 10, kind: 'husk', count: 3 });
     world.encounters.push({ id: 'c1-nave-cantor', x: 3, z: 7, kind: 'acolyte', count: 1 });
   } else {
-    world.encounters.push({ id: `c${chapter + 1}-arrival`, x: chapter === 4 ? -3 : 0, z: 14, kind: 'husk', count: 3 });
-    world.encounters.push({ id: `c${chapter + 1}-crossing`, x: chapter === 4 ? -2 : 0, z: chapter === 3 ? 11 : 4, kind: chapter >= 2 ? 'stalker' : 'husk', count: 3 });
+    world.encounters.push({ id: `c${chapter + 1}-arrival`, x: chapter === 4 ? -3 : 0, z: 14, kind: 'husk', count: 3, ...(chapter === 1 ? { name: 'Drowned Record-Keeper' } : chapter === 2 ? { name: 'Bound Furnace Laborer' } : {}) });
+    world.encounters.push({ id: `c${chapter + 1}-crossing`, x: chapter === 4 ? -2 : 0, z: chapter === 3 ? 11 : 4, kind: chapter >= 2 ? 'stalker' : 'husk', count: 3, ...(chapter === 1 ? { name: 'Inkbound Penitent' } : chapter === 2 ? { name: 'Cinder Runner' } : {}) });
   }
   world.shrines.forEach((shrine, index) => {
     world.encounters.push({ id: `c${chapter + 1}-ward-${index}-guard`, x: shrine.x, z: shrine.z + 2.5, kind: index === 1 ? 'stalker' : 'husk', count: 3 + (chapter > 2 ? 1 : 0) });
-    world.encounters.push({ id: `c${chapter + 1}-ward-${index}-support`, x: shrine.x + (index % 2 ? -1.8 : 1.8), z: shrine.z - 2, kind: chapter === 0 && index === 0 ? 'husk' : 'acolyte', count: 1 + (chapter > 3 ? 1 : 0) });
+    world.encounters.push({ id: `c${chapter + 1}-ward-${index}-support`, x: shrine.x + (index % 2 ? -1.8 : 1.8), z: shrine.z - 2, kind: chapter === 0 && index === 0 ? 'husk' : 'acolyte', count: 1 + (chapter > 3 ? 1 : 0), ...(chapter === 1 ? { name: 'Archive Scribe' } : chapter === 2 ? { name: 'Furnace Cantor' } : {}) });
     if (index === 2 || chapter > 1) world.encounters.push({ id: `c${chapter + 1}-ward-${index}-elite`, x: shrine.x - 2, z: shrine.z, kind: 'brute', elite: index === 2, count: 1 });
   });
   world.encounters.push({ id: `c${chapter + 1}-cache-guardian`, x: cachePosition.x + (chapter === 0 ? 2 : -1), z: cachePosition.z + 2.2, kind: chapter % 2 === 0 ? 'brute' : 'acolyte', count: 1, elite: true, name: CACHE_GUARDIANS[chapter] });
