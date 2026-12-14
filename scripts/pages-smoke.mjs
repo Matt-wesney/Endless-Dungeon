@@ -9,6 +9,11 @@ import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 // Serve only the distributable at a project subdirectory. Unlike Vite preview,
 // this server never falls back to index.html for a missing asset or route.
 // PAGES_URL optionally runs the same player journey against the deployed site.
+// The fast CI lane runs every functional assertion but avoids costly GPU readback.
+// The default (full review) still captures the original native screenshot.
+const args = process.argv.slice(2);
+assert.ok(args.every(arg => arg === '--quick') && args.length <= 1, 'Unknown Pages smoke option: ' + args.join(' '));
+const quick = args.includes('--quick');
 const projectPath = '/Endless-Dungeon/';
 const dist = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
 const evidence = new URL('../artifacts/', import.meta.url);
@@ -194,17 +199,17 @@ try {
   assert.equal((await snapshot()).chapter, first.chapter);
   record('pause, save, a direct project-path reload, and continue restore a playable checkpoint');
 
-  await page.screenshot({ path: new URL('pages-gameplay.png', evidence).pathname, timeout: screenshotTimeout });
+  if (!quick) await page.screenshot({ path: new URL('pages-gameplay.png', evidence).pathname, timeout: screenshotTimeout });
   assert.deepEqual(errors, [], `Runtime or resource errors: ${errors.join('\n')}`);
   record('no page exceptions, missing resources, or WebGL shader errors');
   await writeFile(new URL('pages-report.json', evidence), JSON.stringify({
-    passed: true, target: base.href, hosting: server ? 'strict local static project subdirectory' : 'deployed site',
+    passed: true, mode: quick ? 'quick' : 'full', target: base.href, hosting: server ? 'strict local static project subdirectory' : 'deployed site',
     checks, warnings, errors, browser: browser.version(),
     renderer: 'software SwiftShader; functional evidence, not a hardware performance benchmark',
     resources: [...responses].map(([url, response]) => ({ url, ...response })), finalSnapshot: await snapshot(),
   }, null, 2));
 } catch (error) {
-  await writeFile(new URL('pages-report.json', evidence), JSON.stringify({ passed: false, target: base?.href, checks, warnings, errors, failure: String(error) }, null, 2));
+  await writeFile(new URL('pages-report.json', evidence), JSON.stringify({ passed: false, mode: quick ? 'quick' : 'full', target: base?.href, checks, warnings, errors, failure: String(error) }, null, 2));
   throw error;
 } finally {
   await browser?.close();

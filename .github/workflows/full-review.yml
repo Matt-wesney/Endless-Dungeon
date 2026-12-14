@@ -1,0 +1,171 @@
+name: Full browser and visual review
+
+on:
+  # Slow visual, recovery, and campaign reviews do not block routine commits.
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Full review — types, simulation, and production build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check types, simulation tests, and production build
+        run: npm run check
+
+      # Every browser job and the deployment consume this exact build.
+      - name: Preserve distributable build and notices
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: endless-dungeon-browser-build
+          overwrite: true
+          path: |
+            dist/
+            THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+          retention-days: 14
+
+  browser:
+    name: Full review — ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    # Match package-lock.json. Browsers and system libraries are baked in;
+    # slow apt mirrors must not consume each suite's execution budget.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --init --ipc=host
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      # Preserve every suite's result and evidence when another suite fails.
+      fail-fast: false
+      matrix:
+        include:
+          - suite: baseline
+            name: Production browser smoke
+            command: npm run test:e2e -- --baseline-only
+            timeout: 20
+          - suite: input
+            name: Movement and pointer browser
+            command: npm run test:input
+            timeout: 15
+          - suite: release
+            name: Save transfer and graphics recovery
+            command: npm run test:release
+            timeout: 20
+          - suite: pages
+            name: GitHub Pages project path
+            command: npm run test:pages
+            timeout: 15
+          - suite: starter
+            name: Starter equipment browser
+            command: npm run test:e2e -- --starter-only
+            timeout: 20
+          - suite: ui
+            name: Interface and keyboard browser
+            command: npm run test:ui
+            timeout: 30
+          - suite: flasks
+            name: Legendary flask browser
+            command: npm run test:flasks
+            timeout: 25
+          - suite: atmosphere
+            name: Opening atmosphere browser
+            command: npm run test:atmosphere
+            timeout: 20
+          - suite: visual
+            name: Combat footprints, materials, and paused rendering
+            command: npm run test:visual -- --shard=core
+            timeout: 20
+          - suite: visual-arsenal-pressure
+            name: Legendary arsenal and realm pressure visuals
+            command: npm run test:visual -- --shard=arsenal-pressure
+            timeout: 20
+          - suite: visual-keepers
+            name: Late keeper warnings and phase HUD
+            command: npm run test:visual -- --shard=keepers
+            timeout: 20
+          - suite: production-opening
+            name: Production opening and reliquary review
+            command: npm run test:production -- --shard=opening
+            timeout: 40
+          - suite: production-chapters
+            name: Seven-chapter production review
+            command: npm run test:production -- --shard=chapters
+            timeout: 40
+          - suite: production-finale
+            name: Production Bellkeeper and victory review
+            command: npm run test:production -- --shard=finale
+            timeout: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Restore the production build
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: endless-dungeon-browser-build
+
+      - name: Run the browser suite
+        run: ${{ matrix.command }}
+
+      - name: Preserve browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-${{ matrix.suite }}-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+  validate:
+    # Every deep-review job must actually pass; never treat a skipped suite as success.
+    name: Full review — all quality gates
+    if: always()
+    needs: [build, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every quality gate
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: |
+          test "$BUILD_RESULT" = success
+          test "$BROWSER_RESULT" = success

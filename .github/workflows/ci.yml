@@ -1,8 +1,8 @@
 name: Quality gates and GitHub Pages
 
 on:
-  # A PR already validates its merge result. Do not run a second copy of every
-  # software-rendered browser suite for the same feature-branch push.
+  # PRs validate their merge result. Main pushes publish the verified build.
+  # Expensive visual and campaign reviews run separately, nightly or on demand.
   push:
     branches: [main]
   pull_request:
@@ -20,7 +20,7 @@ jobs:
   build:
     name: Types, simulation, and production build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -52,79 +52,17 @@ jobs:
           retention-days: 14
 
   browser:
-    name: ${{ matrix.name }}
+    name: GitHub Pages project path
     needs: build
     runs-on: ubuntu-24.04
-    # Match package-lock.json. Browsers and system libraries are baked in;
-    # slow apt mirrors must not consume each suite's execution budget.
     container:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
       options: --init --ipc=host
     defaults:
       run:
         shell: bash
-    timeout-minutes: ${{ matrix.timeout }}
-    strategy:
-      # Preserve every suite's result and evidence when another suite fails.
-      fail-fast: false
-      matrix:
-        include:
-          - suite: baseline
-            name: Production browser smoke
-            command: npm run test:e2e -- --baseline-only
-            timeout: 20
-          - suite: input
-            name: Movement and pointer browser
-            command: npm run test:input
-            timeout: 15
-          - suite: release
-            name: Save transfer and graphics recovery
-            command: npm run test:release
-            timeout: 20
-          - suite: pages
-            name: GitHub Pages project path
-            command: npm run test:pages
-            timeout: 15
-          - suite: starter
-            name: Starter equipment browser
-            command: npm run test:e2e -- --starter-only
-            timeout: 20
-          - suite: ui
-            name: Interface and keyboard browser
-            command: npm run test:ui
-            timeout: 30
-          - suite: flasks
-            name: Legendary flask browser
-            command: npm run test:flasks
-            timeout: 25
-          - suite: atmosphere
-            name: Opening atmosphere browser
-            command: npm run test:atmosphere
-            timeout: 20
-          - suite: visual
-            name: Combat footprints, materials, and paused rendering
-            command: npm run test:visual -- --shard=core
-            timeout: 20
-          - suite: visual-arsenal-pressure
-            name: Legendary arsenal and realm pressure visuals
-            command: npm run test:visual -- --shard=arsenal-pressure
-            timeout: 20
-          - suite: visual-keepers
-            name: Late keeper warnings and phase HUD
-            command: npm run test:visual -- --shard=keepers
-            timeout: 20
-          - suite: production-opening
-            name: Production opening and reliquary review
-            command: npm run test:production -- --shard=opening
-            timeout: 40
-          - suite: production-chapters
-            name: Seven-chapter production review
-            command: npm run test:production -- --shard=chapters
-            timeout: 40
-          - suite: production-finale
-            name: Production Bellkeeper and victory review
-            command: npm run test:production -- --shard=finale
-            timeout: 30
+    # Routine checks are bounded. Long captures belong to full-review.yml.
+    timeout-minutes: 5
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -145,21 +83,21 @@ jobs:
         with:
           name: endless-dungeon-browser-build
 
-      - name: Run the browser suite
-        run: ${{ matrix.command }}
+      - name: Check real play, save, reload, and continue without screenshots
+        run: npm run test:pages -- --quick
 
-      - name: Preserve browser evidence
+      - name: Preserve smoke diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: browser-${{ matrix.suite }}-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: artifacts/
+          name: browser-pages-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: artifacts/pages-report.json
           if-no-files-found: warn
           retention-days: 14
 
   validate:
-    # Retain a stable overall check for branch rules and make skipped/failed
-    # dependencies fail explicitly rather than appearing as a green gate.
+    # Keep the existing required check name. Both build and real browser smoke
+    # must pass; full-review.yml is a separate, non-blocking deep review.
     name: Types, simulation, build, and browser
     if: always()
     needs: [build, browser]
@@ -224,7 +162,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -245,13 +183,13 @@ jobs:
       - name: Play, save, reload, and continue on the published site
         env:
           PAGES_URL: ${{ needs.deploy.outputs.page_url }}
-        run: npm run test:pages
+        run: npm run test:pages -- --quick
 
       - name: Preserve live site evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: live-site-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: artifacts/
+          path: artifacts/pages-report.json
           if-no-files-found: warn
           retention-days: 14
