@@ -3,6 +3,7 @@ import { createStarterGeometry, type EquipmentArtId } from '../engine/starter-sc
 import { getLegendaryPotion } from '../game/legendary-potions';
 import { starterArt } from '../game/starter-items';
 import type { Item } from '../game/types';
+import { legendaryWeapon } from '../game/legendary-weapons';
 
 const portraits = new Map<EquipmentArtId, string>();
 const SIZE = 160;
@@ -12,7 +13,7 @@ interface Face { xy: number[]; depth: number; color: string }
  * context, remote assets, or per-frame render loop. Each identity is rasterized once. */
 export function starterPortrait(item: Item): string | undefined {
   const potion = getLegendaryPotion(item.power);
-  const definition = starterArt(item) ?? (potion ? { id: potion.id, slot: 'relic' as const } : undefined);
+  const definition = legendaryWeapon(item) ?? starterArt(item) ?? (potion ? { id: potion.id, slot: 'relic' as const } : undefined);
   if (!definition) return undefined;
   const cached = portraits.get(definition.id);
   if (cached) return cached;

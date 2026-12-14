@@ -48,6 +48,13 @@ export function getInteraction(state: GameState): InteractionPrompt | null {
     candidates.push(shrinePrompt(state, shrine));
   }
   const exit = state.world.exit;
-  if (distance(exit.x, exit.z, player.x, player.z) <= 3 && hasLineOfSight(state.world, player, exit, 0.1)) candidates.push({ id: 'exit', kind: 'exit', x: exit.x, z: exit.z, name: 'The Ember Gate', action: state.chapter === 6 ? 'Release Vesper' : 'Descend', canUse: exit.active, ...(exit.active ? {} : { reason: 'Defeat the chapter’s keeper' }) });
+  if (distance(exit.x, exit.z, player.x, player.z) <= 3 && hasLineOfSight(state.world, player, exit, 0.1)) {
+    const reward = state.loot.find(drop => drop.bossWeapon && drop.item);
+    const full = Boolean(reward && player.inventory.length >= INVENTORY_CAPACITY);
+    candidates.push({ id: 'exit', kind: 'exit', x: exit.x, z: exit.z, name: 'The Ember Gate',
+      action: reward ? (state.chapter === 6 ? 'Recover weapon & release Vesper' : 'Recover weapon & descend') : state.chapter === 6 ? 'Release Vesper' : 'Descend',
+      canUse: exit.active && !full,
+      ...(!exit.active ? { reason: 'Defeat the chapter’s keeper' } : full ? { reason: 'Make room for the keeper’s legendary weapon' } : reward ? { reason: 'Unclaimed legendary weapon will be recovered' } : {}) });
+  }
   return candidates.sort((a, b) => distance(a.x, a.z, player.x, player.z) - distance(b.x, b.z, player.x, player.z))[0] ?? null;
 }

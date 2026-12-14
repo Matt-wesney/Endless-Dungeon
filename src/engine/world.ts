@@ -4,6 +4,7 @@ import {
   Object3D, PlaneGeometry, PointLight, RingGeometry, ShaderMaterial, TorusGeometry,
 } from 'three';
 import type { Chapter, WorldLayout } from '../game/types';
+import { pressureSites } from '../game/realm-pressure';
 import { createMaterials, type MaterialSet } from './materials';
 import { hash3, meshVoxels, VoxelVolume } from './voxel';
 import { chamferedCell, dressedSlab } from './geometry';
@@ -66,6 +67,7 @@ export class WorldVisual {
     this.buildDecor();
     this.buildShrines();
     this.buildDiscoveries();
+    this.buildPressureSites();
     const landmarkAtmosphere: LandmarkAtmosphereAnchor[] = [];
     this.details = new RealmLandmarks({
       layout, chapter, group: this.group, materials: this.materials,
@@ -410,6 +412,34 @@ export class WorldVisual {
         const sigil = new Mesh(this.crystalGeometry, glow); sigil.scale.setScalar(0.12); sigil.position.set(item.x, 1.23, item.z); this.group.add(sigil);
         this.discoveries.set(item.id, { glow, marker, opening: 0 });
       }
+    }
+  }
+
+  /** Flush-mounted grates share the authoritative site coordinates. No solid-looking
+   * collision-free pillars, animated meshes or lights are needed for the footprint. */
+  private buildPressureSites(): void {
+    const sites = pressureSites(this.layout.chapter);
+    if (!sites.length) return;
+    const ringGeometry = this.own(new RingGeometry(0.94, 1, 48));
+    for (const site of sites) {
+      const archive = site.kind === 'archive-pressure';
+      this.block('darkStone', site.x, 0.007, site.z, 1.15, 0.035, 1.15, 0, 0, 0.72, false);
+      for (const side of [-1, 1]) {
+        this.block(archive ? 'gold' : 'metal', site.x + side * 0.54, 0.029, site.z, 0.075, 0.035, 1.16);
+        this.block(archive ? 'gold' : 'metal', site.x, 0.029, site.z + side * 0.54, 1.02, 0.035, 0.075);
+      }
+      for (let bar = -3; bar <= 3; bar++) {
+        this.block('metal', site.x + bar * 0.135, 0.026, site.z, 0.055, 0.035, 1.01, 0, 0, archive ? 0.73 : 0.55);
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        this.block(archive ? 'gold' : 'metal', site.x + Math.sin(a) * 0.78, 0.025,
+          site.z + Math.cos(a) * 0.78, 0.08, 0.03, 0.19, a, 0, 0.85, false);
+      }
+      const ring = new Mesh(ringGeometry, this.materials[archive ? 'gold' : 'metal']);
+      ring.name = site.id; ring.rotation.x = -Math.PI / 2;
+      ring.position.set(site.x, 0.018, site.z); ring.scale.setScalar(site.radius);
+      this.group.add(ring);
     }
   }
 

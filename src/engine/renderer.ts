@@ -21,10 +21,23 @@ import { hash3 } from './voxel';
 import { StarterAssetFactory } from './starter-sculpt';
 import { starterArt } from '../game/starter-items';
 import { getLegendaryPotion } from '../game/legendary-potions';
+import { equippedLegendaryWeapon, legendaryWeapon, legendaryWeaponDefinition } from '../game/legendary-weapons';
 import { CombatEffectFactory, type EffectVisual } from './combat-effects';
 
 export interface RenderSettings { quality: 'high' | 'balanced' | 'low'; reducedMotion: boolean; cameraShake: number; cameraZoom: number }
-interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; maxLife: number; size: number; color: Color }
+interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; maxLife: number; size: number; color: Color; gravity: number; stretch: number; drag: number }
+interface ParticleStyle { gravity: number; stretch: number; drag: number; lift: number; lifetime: number }
+const STANDARD_PARTICLE: ParticleStyle = { gravity: 4, stretch: 1, drag: 0, lift: 1, lifetime: 1 };
+// Seven distinct kinetic signatures, not simply recolored explosions.
+const SIGNATURE_PARTICLES: Record<string, ParticleStyle> = {
+  bellrender: { gravity: 6.0, stretch: 1.9, drag: 1.2, lift: 0.85, lifetime: 0.85 },
+  'drowned-fang': { gravity: 1.6, stretch: 3.6, drag: 0.45, lift: 0.35, lifetime: 0.85 },
+  furnaceheart: { gravity: -0.8, stretch: 1.2, drag: 2.5, lift: 1.6, lifetime: 1.3 },
+  'marrows-due': { gravity: 5.0, stretch: 0.65, drag: 2.1, lift: 0.75, lifetime: 0.9 },
+  thornwake: { gravity: 7.5, stretch: 2.8, drag: 2.0, lift: 0.85, lifetime: 0.9 },
+  'starless-verdict': { gravity: 0, stretch: 4.0, drag: 0.25, lift: 0.15, lifetime: 1.1 },
+  crownfall: { gravity: 0.8, stretch: 1.5, drag: 1.6, lift: 1.1, lifetime: 1.35 },
+};
 
 const GRADE = {
   uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.002 } },
@@ -80,6 +93,8 @@ export class DungeonRenderer {
   private readonly particleMesh: InstancedMesh;
   private readonly particles: Particle[];
   private particleCursor = 0;
+  private readonly weaponTip = new Vector3();
+  private nextWeaponTrail = 0;
   private readonly transform = new Object3D();
   private readonly projectileGeometry = new SphereGeometry(0.14, 6, 4);
   private readonly effectFactory = new CombatEffectFactory();
@@ -156,7 +171,7 @@ export class DungeonRenderer {
     this.cursor.position.y = 0.05;
     this.scene.add(this.cursor);
 
-    this.particles = Array.from({ length: 360 }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, size: 0.05, color: new Color() }));
+    this.particles = Array.from({ length: 360 }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, size: 0.05, color: new Color(), gravity: 4, stretch: 1, drag: 0 }));
     this.particleMesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), this.particles.length);
     this.particleMesh.frustumCulled = false;
     this.particleMesh.instanceMatrix.setUsage(35048); // DYNAMIC_DRAW
@@ -231,6 +246,7 @@ export class DungeonRenderer {
     for (const label of this.labels.values()) label.remove();
     this.labels.clear();
     this.particles.forEach(p => p.life = 0);
+    this.nextWeaponTrail = 0;
     this.world = new WorldVisual(state.world, CHAPTERS[state.chapter]);
     this.worldReference = state.world;
     this.scene.add(this.world.group);
@@ -301,7 +317,15 @@ export class DungeonRenderer {
         this.actors.set(actor.id, visual);
         this.scene.add(visual.group);
       }
+      const weapon = actor.kind === 'player' ? equippedLegendaryWeapon(actor) : undefined;
+      if (actor.kind === 'player') visual.setLegendaryWeapon(weapon, this.factory, this.starterAssets);
       visual.update(actor, dt, this.totalTime, !this.settings.reducedMotion);
+      if (weapon && actor.hp > 0 && state.phase === 'playing' && dt > 0 && !this.settings.reducedMotion && this.settings.quality !== 'low' && this.totalTime >= this.nextWeaponTrail) {
+        const swinging = actor.kind === 'player' && actor.lastAction === 'attack' && actor.attackTimer > 0;
+        this.nextWeaponTrail = this.totalTime + (swinging ? 0.055 : 0.20);
+        visual.weaponTip(this.weaponTip, weapon);
+        this.emit(this.weaponTip.x, this.weaponTip.y, this.weaponTip.z, swinging ? 3 : 1, weapon.color, swinging ? 1.35 : 0.35);
+      }
       visual.group.visible = actor.hp > 0 || actor.kind === 'player';
     }
     for (const [id, visual] of this.actors) if (!alive.has(id)) {
@@ -365,7 +389,7 @@ export class DungeonRenderer {
     const group = new Group();
     const color = drop.item ? new Color(RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
     const potion = getLegendaryPotion(drop.item?.power);
-    const artId = potion?.id ?? (drop.item && starterArt(drop.item)?.id);
+    const artId = potion?.id ?? (drop.item && (legendaryWeapon(drop.item) ?? starterArt(drop.item))?.id);
     if (artId) {
       const object = this.starterAssets.create(artId);
       object.rotation.z = 0.45 + (drop.id % 7) * 0.19;
@@ -411,13 +435,14 @@ export class DungeonRenderer {
     this.scene.remove(group);
   }
 
-  private emit(x: number, y: number, z: number, count: number, color: number, speed: number): void {
+  private emit(x: number, y: number, z: number, count: number, color: number, speed: number, direction?: { angle: number; arc: number }, style = STANDARD_PARTICLE): void {
     if (this.settings.reducedMotion) count = Math.min(count, 5);
     for (let i = 0; i < count; i++) {
       const particle = this.particles[this.particleCursor++ % this.particles.length];
-      const a = hash3(this.particleCursor, 1, 9) * Math.PI * 2;
+      const fraction = hash3(this.particleCursor, 1, 9);
+      const a = direction ? Math.PI / 2 - direction.angle + (fraction - 0.5) * direction.arc : fraction * Math.PI * 2;
       const velocity = (0.25 + hash3(this.particleCursor, 3, 9) * 0.75) * speed;
-      Object.assign(particle, { x, y, z, vx: Math.cos(a) * velocity, vy: velocity * (0.3 + hash3(this.particleCursor, 4, 9) * 0.6), vz: Math.sin(a) * velocity, life: 0.35 + hash3(this.particleCursor, 2, 9) * 0.4, size: 0.028 + hash3(this.particleCursor, 5, 9) * 0.05 });
+      Object.assign(particle, { x, y, z, vx: Math.cos(a) * velocity, vy: velocity * (0.3 + hash3(this.particleCursor, 4, 9) * 0.6) * style.lift, vz: Math.sin(a) * velocity, life: (0.35 + hash3(this.particleCursor, 2, 9) * 0.4) * style.lifetime, size: 0.028 + hash3(this.particleCursor, 5, 9) * 0.05, gravity: style.gravity, stretch: style.stretch, drag: style.drag });
       particle.maxLife = particle.life;
       particle.color.setHex(color);
     }
@@ -431,10 +456,14 @@ export class DungeonRenderer {
         particle.x += particle.vx * dt;
         particle.y += particle.vy * dt;
         particle.z += particle.vz * dt;
-        particle.vy -= dt * 4;
+        particle.vy -= dt * particle.gravity;
+        const drag = Math.max(0, 1 - dt * particle.drag);
+        particle.vx *= drag; particle.vz *= drag;
         this.transform.position.set(particle.x, Math.max(0.035, particle.y), particle.z);
-        this.transform.scale.setScalar(particle.size * Math.min(1, particle.life * 4));
-        this.transform.rotation.set(particle.life * 3, particle.life * 5, 0);
+        const size = particle.size * Math.min(1, particle.life * 4);
+        this.transform.scale.set(size, size, size * particle.stretch);
+        if (particle.stretch > 1.5) this.transform.rotation.set(-Math.atan2(particle.vy, Math.hypot(particle.vx, particle.vz)), Math.atan2(particle.vx, particle.vz), 0, 'YXZ');
+        else this.transform.rotation.set(particle.life * 3, particle.life * 5, 0, 'XYZ');
       }
       this.transform.updateMatrix();
       this.particleMesh.setMatrixAt(index, this.transform.matrix);
@@ -451,15 +480,36 @@ export class DungeonRenderer {
     if (event.type === 'kill') this.emit(x, 0.7, z, 24, 0x756d61, 2.6);
     if (event.type === 'player-hit') { this.shake = 0.12; this.emit(x, 1, z, 10, 0xc8826b, 2.2); }
     if (event.type === 'cast') {
-      if (event.kind === 'nova') { this.emit(x, 0.2, z, 80, 0xffb35b, 6); this.shake = 0.16; }
+      if (event.kind === 'nova') {
+        const weapon = legendaryWeaponDefinition(event.weaponId);
+        // A signature Nova has its own burst. Do not double the particle budget or paint orange over it.
+        if (weapon?.skill !== 'nova') this.emit(x, 0.2, z, 80, weapon?.color ?? 0xffb35b, 6);
+        this.shake = 0.16;
+      }
       if (event.kind === 'dodge') this.emit(x, 0.2, z, 18, 0xa7b2b5, 1.5);
       if (event.kind === 'potion' && !event.color) this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
+      if (event.kind === 'archive-pressure' || event.kind === 'furnace-pressure') this.emit(x, 0.15, z, 10, event.kind === 'archive-pressure' ? 0x86cdd0 : 0xf4b275, 0.8);
     }
     if (['seal', 'boss-kill', 'level-up'].includes(event.type)) this.emit(x, 0.9, z, 90, 0xecc577, 4);
     if (event.type === 'memory' || event.type === 'cache') this.emit(x, 0.9, z, 24, 0xe1c58a, 1.2);
     if (event.type === 'relic') {
       const potion = getLegendaryPotion(event.kind);
       this.emit(x, 0.6, z, potion ? 24 : 20, potion?.color ?? (event.kind === 'lance-chain' ? 0x91d4e2 : 0xf1ba70), potion ? 1.7 : 2.5);
+    }
+    if (event.type === 'pickup' && event.weaponId) {
+      const weapon = legendaryWeaponDefinition(event.weaponId);
+      if (weapon) this.emit(x, 0.5, z, this.settings.quality === 'low' ? 10 : 24, weapon.accent, 1.8);
+    }
+    if (event.type === 'weapon') {
+      const weapon = legendaryWeaponDefinition(event.kind);
+      if (!weapon) return;
+      const scale = this.settings.quality === 'low' ? 0.35 : this.settings.quality === 'balanced' ? 0.65 : 1;
+      const direction = weapon.skill === 'nova' ? undefined : { angle: event.angle ?? 0, arc: weapon.skill === 'attack' ? 2.3 + (weapon.bonus.arc ?? 0) : 0.42 };
+      const count = weapon.skill === 'nova' ? 64 : weapon.skill === 'attack' ? 28 : 24;
+      const speed = weapon.skill === 'nova' ? 5.4 : weapon.skill === 'attack' ? 4.0 : 6.2;
+      const style = this.settings.reducedMotion ? STANDARD_PARTICLE : SIGNATURE_PARTICLES[weapon.id] ?? STANDARD_PARTICLE;
+      this.emit(x, weapon.skill === 'nova' ? 0.22 : 0.72, z, Math.ceil(count * scale), weapon.color, speed, direction, style);
+      if (!this.settings.reducedMotion) this.emit(x, 0.65, z, Math.ceil(count * scale * 0.25), weapon.accent, speed * 0.65, direction, style);
     }
   }
 

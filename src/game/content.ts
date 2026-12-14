@@ -14,7 +14,7 @@ export const CHAPTERS: readonly Chapter[] = [
     id: 1, numeral: 'II', title: 'The Drowned Archive', subtitle: 'Where memory goes to drown', biome: 'tide',
     bossName: 'Archivist of Tides', bossTitle: 'Keeper of the Erased', accent: '#6fc9c7',
     description: 'Bronze shelves rise from black water. Their books are still breathing.',
-    intro: 'The records say the circuit was built only once. The water carries the ashes of six earlier cities. Follow the dry causeways. Do not trust still water.',
+    intro: 'The records say the circuit was built only once. The water carries the ashes of six earlier cities. Follow the dry causeways. Bronze drains hiss before they burst; leave the marked circle.',
     revelation: 'The second seal holds the names of every failed attempt. Vesper did not forget. Its king ordered the memories drowned.',
     palette: { stone: 0x48696d, secondary: 0x203f48, fog: 0x091d25, light: 0x9cdddf, emissive: 0x65e5dd },
   },
@@ -22,7 +22,7 @@ export const CHAPTERS: readonly Chapter[] = [
     id: 2, numeral: 'III', title: 'The Cinderworks', subtitle: 'The price of eternal fire', biome: 'ember',
     bossName: 'Furnace Saint', bossTitle: 'The Unresting Heart', accent: '#ec8c51',
     description: 'Iron galleries cross furnaces fed by something older than coal.',
-    intro: 'A worker scratched a prayer into the gantry: let my hands grow cold. The furnace has kept them warm for centuries. Watch the vents. Strike between the breaths.',
+    intro: 'A worker scratched a prayer into the gantry: let my hands grow cold. The furnace has kept them warm for centuries. Watch the iron grates. A bright ring warns of a furnace breath; strike in the quiet.',
     revelation: 'The third seal is warm with the hands that made it. The city called their sentence a blessing. The furnaces called it fuel.',
     palette: { stone: 0x61524b, secondary: 0x302727, fog: 0x25130f, light: 0xffc1a0, emissive: 0xff6a28 },
   },
@@ -92,8 +92,9 @@ export const SAVE_VERSION = 2;
 export const MAX_GROUND_ITEMS = 96;
 export const MAX_GROUND_GOLD = 64;
 export const MAX_GROUND_FLASKS = 12;
-// One reserved item slot guarantees that the chapter boss can always leave its unique reward.
-export const MAX_LOOT_DROPS = MAX_GROUND_ITEMS + 1 + MAX_GROUND_GOLD + MAX_GROUND_FLASKS;
+// Two reserved item slots guarantee both unique boss rewards, even on a full floor.
+export const BOSS_REWARD_SLOTS = 2;
+export const MAX_LOOT_DROPS = MAX_GROUND_ITEMS + BOSS_REWARD_SLOTS + MAX_GROUND_GOLD + MAX_GROUND_FLASKS;
 
 export const RELIC_POWERS: readonly RelicPower[] = [
   { id: 'nova-echo', name: 'Echo of the First Flame', skill: 'nova', description: 'Cinder Nova echoes at its original position after 0.7 seconds, dealing 50% of its damage in 80% of its radius. The echo costs no ember.' },

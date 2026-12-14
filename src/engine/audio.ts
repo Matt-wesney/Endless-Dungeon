@@ -338,6 +338,15 @@ export class AudioEngine {
         }
         break;
       }
+      case 'weapon':
+        if (!this.allow('weapon', 0.22)) break;
+        {
+          const frequencies: Record<string, readonly [number, number]> = { bellrender: [220, 82], 'drowned-fang': [660, 990], furnaceheart: [147, 49], 'marrows-due': [196, 73], thornwake: [330, 110], 'starless-verdict': [880, 1320], crownfall: [293, 98] };
+          const [frequency, endFrequency] = frequencies[event.kind ?? ''] ?? [440, 196];
+          this.tone({ duration: 0.19, gain: 0.037, frequency, endFrequency, pan, priority: 1 }, 'triangle');
+          this.noise({ duration: 0.12, gain: 0.032, frequency: 1800, endFrequency: 580, pan, priority: 1 }, 'bandpass');
+        }
+        break;
       case 'death':
         this.tone({ duration: 1.2, gain: 0.12, frequency: 110, endFrequency: 41.2, attack: 0.025, priority: 3 });
         this.tone({ duration: 0.9, gain: 0.055, frequency: 164.81, endFrequency: 61.74, attack: 0.03, priority: 3 });
@@ -361,6 +370,26 @@ export class AudioEngine {
         this.noise({ duration: 0.045, gain: 0.035, frequency: 1600, pan, priority: 2 }, 'highpass');
         break;
       }
+      case 'archive-keeper':
+        if (!this.allow(kind, 0.5)) return;
+        this.tone({ duration: 0.8, gain: 0.055, frequency: 196, endFrequency: 147, attack: 0.03, pan, priority: 2 });
+        this.noise({ duration: 0.7, gain: 0.055, frequency: 700, endFrequency: 1600, pan, priority: 2 }, 'bandpass');
+        break;
+      case 'furnace-keeper':
+        if (!this.allow(kind, 0.5)) return;
+        this.tone({ duration: 0.75, gain: 0.07, frequency: 98, endFrequency: 73, attack: 0.02, pan, priority: 2 });
+        this.noise({ duration: 0.55, gain: 0.07, frequency: 1100, endFrequency: 340, pan, priority: 2 }, 'lowpass');
+        break;
+      case 'archive-pressure':
+        if (!this.allow(kind, 0.4)) return;
+        this.noise({ duration: 1.05, gain: 0.08, frequency: 650, endFrequency: 2400, attack: 0.12, pan, priority: 2 }, 'bandpass');
+        this.tone({ duration: 0.42, gain: 0.035, frequency: 310, endFrequency: 470, pan, priority: 2 }, 'triangle');
+        break;
+      case 'furnace-pressure':
+        if (!this.allow(kind, 0.4)) return;
+        this.noise({ duration: 1.15, gain: 0.09, frequency: 240, endFrequency: 1500, attack: 0.15, pan, priority: 2 }, 'bandpass');
+        this.tone({ duration: 0.6, gain: 0.04, frequency: 108, endFrequency: 155, pan, priority: 2 }, 'triangle');
+        break;
       case 'keeper-regent':
       case 'keeper-thorns':
       case 'keeper-sentinel':

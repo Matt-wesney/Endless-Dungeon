@@ -1,5 +1,7 @@
 import type { Enemy, GameState, InputFrame, Vec2 } from '../game/types';
 import { EMPTY_INPUT } from '../game/types';
+import { cleaveFootprint } from '../game/legendary-weapons';
+import { hasLineOfSight } from '../core/navigation';
 import type { DungeonRenderer } from './renderer';
 import { KeyboardAim } from './keyboard-aim';
 
@@ -121,7 +123,7 @@ export class GameInput {
     if (left && enemy) {
       aimX = enemy.x; aimZ = enemy.z;
       const range = Math.hypot(enemy.x - state.player.x, enemy.z - state.player.z);
-      attack = range < 2.5 || forceAttack || horizontal !== 0 || vertical !== 0;
+      attack = (range <= cleaveFootprint(state.player).radius + enemy.radius && hasLineOfSight(state.world, state.player, enemy, 0.1)) || forceAttack || horizontal !== 0 || vertical !== 0;
       if (!attack) this.target = { x: enemy.x, z: enemy.z };
       else this.target = undefined;
     } else if (left && (forceAttack || horizontal !== 0 || vertical !== 0)) { attack = true; this.target = undefined; }

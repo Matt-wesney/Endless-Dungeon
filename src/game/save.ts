@@ -1,8 +1,9 @@
-import { MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, MEMORIES, ITEM_POWERS, SAVE_VERSION, TALENTS } from './content';
+import { BOSS_REWARD_SLOTS, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, MEMORIES, ITEM_POWERS, SAVE_VERSION, TALENTS } from './content';
 import type { DiscoveryProgress, EnemyKind, GameState, Item, ItemSlot, ItemStats, LootDrop, RunStats, Vec2 } from './types';
 import { createWorld } from './world';
 import { starterDefinition } from './starter-items';
 import { getLegendaryPotion } from './legendary-potions';
+import { legendaryWeaponDefinition } from './legendary-weapons';
 
 interface SavedEnemy extends Vec2 { id: number; kind: EnemyKind; elite: boolean; encounterId?: string }
 export interface SavePayload {
@@ -51,6 +52,8 @@ function validItem(value: unknown): value is Item {
     const definition = starterDefinition(value.assetId);
     if (!definition || definition.slot !== value.slot || value.rarity === 'legendary') return false;
   }
+  if (value.legendaryWeaponId !== undefined && (!legendaryWeaponDefinition(value.legendaryWeaponId)
+      || value.slot !== 'weapon' || value.rarity !== 'legendary' || value.assetId !== undefined || value.power !== undefined)) return false;
   if (value.power !== undefined && (value.slot !== 'relic' || !member(value.power, ITEM_POWERS.map(power => power.id)))) return false;
   if (getLegendaryPotion(value.power) && value.rarity !== 'legendary') return false;
   for (const [key, stat] of Object.entries(value.stats)) {
@@ -105,11 +108,15 @@ export function decodeSave(serialized: string): SavePayload | null {
   }
   if (bosses !== (value.bossAwake && !value.bossDefeated ? 1 : 0)) return null;
   if (!Array.isArray(value.loot) || value.loot.length > MAX_LOOT_DROPS) return null;
-  let groundItems = 0; let groundGold = 0; let groundFlasks = 0;
+  let groundItems = 0; let groundGold = 0; let groundFlasks = 0; let bossWeapons = 0;
   for (const drop of value.loot) {
     if (!isRecord(drop) || !position(drop) || !number(drop.id, 1, value.nextId - 1, true) || ids.has(drop.id) || !number(drop.amount, 1, 10_000_000, true)) return null;
     if (!member(drop.kind, ['item', 'gold', 'flask']) || (drop.kind === 'item' && !validItem(drop.item))) return null;
     if (drop.kind !== 'item' && drop.item !== undefined) return null;
+    if (drop.bossWeapon !== undefined) {
+      if (drop.bossWeapon !== true || !value.bossDefeated || value.phase !== 'playing' || drop.kind !== 'item' || !isRecord(drop.item)
+        || legendaryWeaponDefinition(drop.item.legendaryWeaponId)?.chapter !== value.chapter || ++bossWeapons > 1) return null;
+    }
     if (drop.kind === 'item') {
       const item = drop.item as Item;
       if (itemIds.has(item.id) || drop.amount !== 1) return null;
@@ -118,7 +125,7 @@ export function decodeSave(serialized: string): SavePayload | null {
     else { if (drop.amount !== 1) return null; groundFlasks++; }
     ids.add(drop.id);
   }
-  if (groundItems > MAX_GROUND_ITEMS + (value.bossDefeated ? 1 : 0) || groundGold > MAX_GROUND_GOLD || groundFlasks > MAX_GROUND_FLASKS) return null;
+  if (groundItems > MAX_GROUND_ITEMS + (value.bossDefeated ? BOSS_REWARD_SLOTS : 0) || groundGold > MAX_GROUND_GOLD || groundFlasks > MAX_GROUND_FLASKS) return null;
   if (!isRecord(value.stats)) return null;
   for (const key of ['kills', 'damageDealt', 'damageTaken', 'itemsFound', 'sealsBound', 'elapsed', 'deaths', 'chaptersCleared']) {
     if (!number(value.stats[key], 0, 1_000_000_000)) return null;

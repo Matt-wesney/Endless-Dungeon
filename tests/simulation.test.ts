@@ -5,6 +5,7 @@ import { findPath, hasLineOfSight, isWalkable, moveWithCollision } from '../src/
 import { GameEngine } from '../src/game/engine';
 import { CHAPTERS, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, TALENTS } from '../src/game/content';
 import { deriveStats, rollItem } from '../src/game/progression';
+import { LEGENDARY_WEAPONS } from '../src/game/legendary-weapons';
 import { decodeSave } from '../src/game/save';
 import { EMPTY_INPUT, type Enemy, type InputFrame } from '../src/game/types';
 import { createWorld } from '../src/game/world';
@@ -265,8 +266,16 @@ test('all seven chapters enforce ward, boss, reward, exit, and final completion 
     assert.equal(game.state.world.exit.active, true);
     assert.equal(game.state.phase, 'playing', 'boss death is followed by an intentional exit interaction');
     assert.ok(game.state.loot.some(drop => drop.item?.rarity === 'legendary') || player.inventory.some(item => item.rarity === 'legendary'));
+    const weaponId = LEGENDARY_WEAPONS[chapter]!.id;
+    assert.ok(game.state.loot.some(drop => drop.bossWeapon && drop.item?.legendaryWeaponId === weaponId) || player.inventory.some(item => item.legendaryWeaponId === weaponId), 'keeper also awards its chapter weapon');
     assert.ok(!game.state.effects.some(effect => effect.hostile), 'boss death removes pending lethal hazards');
     player.x = game.state.world.exit.x; player.z = game.state.world.exit.z;
+    // The new guaranteed arsenal reward is collected at the gate if necessary.
+    // This fixture teleports among ward fights without salvaging ordinary loot.
+    if (player.inventory.length >= 36) {
+      const spare = player.inventory.find(item => !Object.values(player.equipment).some(worn => worn?.id === item.id));
+      assert.ok(spare && game.salvageItem(spare.id));
+    }
     press(game, { interact: true });
     if (chapter < 6) {
       assert.equal(game.state.phase, 'chapter-complete');
