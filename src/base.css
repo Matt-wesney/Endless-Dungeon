@@ -23,3 +23,7 @@
 
 /* Legendary text is not color-only and gains a quiet, high-contrast backing. */
 .loot-label.legendary-flask-label { font-weight: 700; font-size: 11px; padding: 2px 5px; line-height: 13px; background: #141c18e0; border: 1px solid #b38a4e80; overflow-wrap: anywhere; }
+
+/* Single, static label at the selected foe's feet; distinct from the health bar. */
+.keyboard-target-label { position: absolute; left: -108px; top: 6px; width: 216px; text-align: center; }
+.keyboard-target-label span { display: inline-block; max-width: 100%; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f7e5b8; background: #101917ed; border: 1px solid #b39a65; font: 600 10px/1.4 'Manrope', sans-serif; letter-spacing: .025em; box-shadow: 0 1px 5px #000b; }

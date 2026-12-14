@@ -103,7 +103,15 @@ jobs:
             timeout: 20
           - suite: visual
             name: Combat footprints, materials, and paused rendering
-            command: npm run test:visual
+            command: npm run test:visual -- --shard=core
+            timeout: 20
+          - suite: visual-arsenal-pressure
+            name: Legendary arsenal and realm pressure visuals
+            command: npm run test:visual -- --shard=arsenal-pressure
+            timeout: 20
+          - suite: visual-keepers
+            name: Late keeper warnings and phase HUD
+            command: npm run test:visual -- --shard=keepers
             timeout: 20
           - suite: production-opening
             name: Production opening and reliquary review

@@ -24,7 +24,7 @@ The [first playable cathedral capture](docs/media/first-playable.jpg) remains av
 
 ### [Play The Hollow Crown](https://dovvnloading.github.io/Endless-Dungeon/)
 
-Open the game in a **desktop browser with WebGL2, a keyboard, and a mouse**. Choose **Begin the descent**, or **Continue your descent** when a validated checkpoint is available. Open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings → Rendering quality → Balanced or Low**.
+Open the game in a **desktop browser with WebGL2 and a keyboard**. Mouse combat is optional. Choose **Begin the descent**, or **Continue your descent** when a validated checkpoint is available. Open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings → Rendering quality → Balanced or Low**.
 
 The title and pause menus provide **Save files** to download or import a checkpoint. Progress is stored locally in that browser; it is not synchronized to an account. Import previews the chapter, level, and discoveries and requires explicit confirmation before replacing a descent.
 
@@ -32,7 +32,7 @@ GitHub Pages publishes the production build from `main` only after its quality a
 
 ## Play locally
 
-Use **Node.js 22.12 or newer** and npm. CI uses Node.js 24. A desktop browser with WebGL2, a keyboard, and a mouse is the supported first-pass setup.
+Use **Node.js 22.12 or newer** and npm. CI uses Node.js 24. A desktop browser with WebGL2 and a keyboard is the supported first-pass setup; combat can use the mouse or keyboard.
 
 ```bash
 git clone https://github.com/dovvnloading/Endless-Dungeon.git
@@ -71,6 +71,8 @@ Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enem
 | **Left mouse** on ground | Move to the destination |
 | **Shift + left mouse** | Force attack toward the cursor |
 | **Right mouse** | Ember Lance |
+| **Z** / **X** | Cleave / Ember Lance toward current keyboard aim (hold to repeat) |
+| **R** / **C** | Cycle visible nearby foes / release target |
 | **Q** | Cinder Nova |
 | **Space** | Dodge |
 | **F** | Restorative flask |
@@ -80,6 +82,8 @@ Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enem
 | **J** | Chronicle / chapter journal |
 | **Esc** | Pause, go back from a nested menu, or close the current folio |
 | **Arrow keys / Home / End** in the pack | Inspect adjacent, first, or last items |
+
+Keyboard combat uses the last movement direction when no enemy is locked. Press R to cycle living, visible enemies within 12 meters and clear line of sight; C releases. A lock tracks a foe, not the projectile, and is lost on death, obstruction, leaving range/view, or a pause. It never moves you automatically or alters attack range. A mouse button returns control to pointer aim. Pause or a modal releases the lock and held keys, but preserves keyboard-facing aim; a new world resets the remembered movement direction. Tab remains normal menu/browser focus navigation.
 
 The interface pauses and isolates gameplay input while a blocking panel is open. Equipment, Talents and Chronicle share direct navigation. **Back / Escape** returns through nested menus; **Close** leaves the panel chain. Use **Save & return to title** in the pause menu to leave a run. Starting a new descent asks for confirmation before replacing an existing checkpoint.
 
@@ -117,7 +121,7 @@ These systems establish and deepen the proving loop. The opening production mile
 | VI | **The Astral Bastion** — an observatory facing a false sky | The Starless Sentinel |
 | VII | **The Hollow Crown** — the promise beneath the throne | The Hollow King |
 
-The full story, combat principles, visual direction, and production scope are in the [game bible](docs/GAME_BIBLE.md).
+The full story, combat principles, visual direction, and production scope are in the [game bible](docs/GAME_BIBLE.md). Chapters IV–VII now have named, distinct keeper action sequences and recovery windows; the Hollow King has three health-gated phases. See the [late keeper design and review](docs/LATE_KEEPERS.md) for exact mechanics and verification boundaries.
 
 ## Saves and recovery
 
