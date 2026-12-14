@@ -1,12 +1,18 @@
-import { angleDifference, clamp, distance, Random, TAU } from '../core/math';
+import { clamp, distance, Random, TAU } from '../core/math';
 import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkable } from '../core/navigation';
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
 import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, skillCooldown, xpRequired } from './progression';
 import { decodeSave, encodeSave } from './save';
+import { inCombatFootprint } from './combat-footprint';
+import { availablePotionPool, equippedPotion, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_DROP_CHANCE, rollLegendaryPotion } from './legendary-potions';
+import { cleaveFootprint, createLegendaryWeapon, eliteLegendaryRoll, equippedLegendaryWeapon } from './legendary-weapons';
 import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
 import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
 import { getFlaskRefillPrompt, getInteraction } from './interaction';
+import { RealmPressure } from './realm-pressure';
+import { planKeeperPattern } from './keeper-patterns';
+import { isLateKeeperChapter, isOssuaryWitness, KEEPER_TRANSITION_SECONDS, lateKeeperPhase, planLateKeeper } from './late-keeper-patterns';
 
 const STEP = 1 / 60;
 const ENEMY_BASE = {
@@ -20,14 +26,16 @@ const ENEMY_BASE = {
 interface PendingAction {
   sourceId: number; delay: number; type: 'melee' | 'shot' | 'charge' | 'summon';
   angle: number; damage: number; count: number; spread: number; speed: number;
+  spawnPoint?: Vec2; straightCharge?: boolean;
 }
-interface Charge { vx: number; vz: number; remaining: number; hit: boolean }
+interface Charge { vx: number; vz: number; remaining: number; hit: boolean; straight?: boolean }
 interface Navigation { path: Vec2[]; nextUpdate: number }
 
 /** Authoritative fixed-step gameplay. The renderer observes this state; it never awards damage or loot. */
 export class GameEngine {
   state: GameState;
   private random: Random;
+  private readonly realmPressure = new RealmPressure();
   private nextId = 1;
   private accumulator = 0;
   private events: GameEvent[] = [];
@@ -40,7 +48,7 @@ export class GameEngine {
   private moveTarget: Vec2 | null = null;
   private dodgeVector: Vec2 = { x: 0, z: -1 };
   private pendingCleave: { delay: number; angle: number } | null = null;
-  private echoes: { x: number; z: number; delay: number; radius: number; damage: number }[] = [];
+  private echoes: { x: number; z: number; delay: number; radius: number; damage: number; color: number }[] = [];
   private trailPatches = 0;
   private trailDistance = 0;
   private interactHeld = false;
@@ -74,6 +82,7 @@ export class GameEngine {
 
   private resetTransient(): void {
     this.accumulator = 0;
+    this.realmPressure.reset();
     this.pendingActions = [];
     this.charges.clear(); this.navigation.clear(); this.alerted.clear();
     this.playerPath = []; this.playerStuckTime = 0; this.moveTarget = null; this.pendingCleave = null;
@@ -193,7 +202,7 @@ export class GameEngine {
     for (const echo of this.echoes) {
       echo.delay -= dt;
       if (echo.delay <= 0) {
-        this.novaBurst(echo, echo.radius, echo.damage, 0.35);
+        this.novaBurst(echo, echo.radius, echo.damage, 0.35, echo.color);
         this.emit({ type: 'relic', kind: 'nova-echo', x: echo.x, z: echo.z, text: 'The first flame answers.' });
       }
     }
@@ -204,6 +213,7 @@ export class GameEngine {
     if (state.phase === 'playing') this.updateEnemies(dt);
     if (state.phase === 'playing') this.updateProjectiles(dt);
     if (state.phase === 'playing') this.updateEffects(dt);
+    if (state.phase === 'playing') this.updateRealmPressure(dt);
     if (state.phase === 'playing') this.collectLoot(1.65);
     state.enemies = state.enemies.filter(enemy => enemy.hp > 0);
     state.projectiles = state.projectiles.filter(projectile => projectile.life > 0);
@@ -260,14 +270,27 @@ export class GameEngine {
 
   private resolveCleave(angle: number): void {
     const player = this.state.player;
-    const slash = this.effect('slash', player, 2.55, 0.24, 0xecc48a, { angle, arc: 2.3 });
+    const weapon = equippedLegendaryWeapon(player);
+    const bonus = weapon?.skill === 'attack' ? weapon.bonus : undefined;
+    const footprint = cleaveFootprint(player);
+    const slash = this.effect('slash', player, footprint.radius, 0.24, weapon?.color ?? 0xecc48a, { angle, arc: footprint.arc });
+    let dealt = 0;
     for (const enemy of this.state.enemies) {
       if (enemy.hp <= 0) continue;
-      if (!this.inEffect(slash, enemy, enemy.radius)) continue;
-      this.damageEnemy(enemy, player.damage, 'attack');
+      if (!inCombatFootprint(this.state.world, slash, enemy, enemy.radius)) continue;
+      dealt += this.damageEnemy(enemy, player.damage, 'attack');
       player.mana = Math.min(player.maxMana, player.mana + 3);
-      if (!enemy.boss) enemy.stun = Math.max(enemy.stun, 0.11);
+      if (!enemy.boss) {
+        const strong = bonus?.stun !== undefined && (enemy.legendaryStaggerCooldown ?? 0) <= 0;
+        enemy.stun = Math.max(enemy.stun, strong ? bonus!.stun! : 0.11);
+        if (strong) enemy.legendaryStaggerCooldown = bonus!.staggerCooldown ?? 1.5;
+      }
     }
+    if (bonus?.lifesteal && dealt > 0) {
+      const heal = Math.min(15, player.maxHp - player.hp, Math.round(dealt * bonus.lifesteal));
+      if (heal > 0) { player.hp += heal; this.effect('heal', player, 0.85, 0.4, weapon!.color); }
+    }
+    if (weapon?.skill === 'attack') this.emit({ type: 'weapon', kind: weapon.id, x: player.x, z: player.z, angle });
   }
 
   private castLance(): void {
@@ -278,11 +301,15 @@ export class GameEngine {
     this.pendingCleave = null;
     player.mana -= 15; player.cooldowns.lance = skillCooldown(player, 'lance'); player.attackTimer = 0.25;
     player.lastAction = 'lance';
-    const damage = player.damage * 1.75 * (1 + (player.talents.conflagration ?? 0) * 0.12);
+    const weapon = equippedLegendaryWeapon(player);
+    const bonus = weapon?.skill === 'lance' ? weapon.bonus : undefined;
+    const damage = player.damage * 1.75 * (1 + (player.talents.conflagration ?? 0) * 0.12) * (bonus?.damage ?? 1);
     const chained = hasRelicPower(player, 'lance-chain');
-    const projectile = this.spawnProjectile(player, player.angle, 20, damage, false, 'ember', chained ? 4 : 3);
+    const projectile = this.spawnProjectile(player, player.angle, 20 * (bonus?.speed ?? 1), damage, false, 'ember', (chained ? 4 : 3) + (bonus?.pierce ?? 0));
+    if (weapon) projectile.color = weapon.color;
     projectile.bouncesRemaining = chained ? 1 : 0;
     this.emit({ type: 'cast', kind: 'lance', x: player.x, z: player.z });
+    if (weapon?.skill === 'lance') this.emit({ type: 'weapon', kind: weapon.id, x: player.x, z: player.z, angle: player.angle });
   }
 
   private castNova(): void {
@@ -292,20 +319,25 @@ export class GameEngine {
     player.mana -= 28; player.cooldowns.nova = skillCooldown(player, 'nova'); player.attackTimer = 0.36;
     player.lastAction = 'nova';
     const rank = player.talents.conflagration ?? 0;
-    const radius = 4.2 + rank * 0.25;
-    const damage = player.damage * 1.8 * (1 + rank * 0.12);
-    this.novaBurst(player, radius, damage, 0.85);
-    if (hasRelicPower(player, 'nova-echo')) this.echoes.push({ x: player.x, z: player.z, delay: 0.7, radius: radius * 0.8, damage: damage * 0.5 });
-    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z });
+    const weapon = equippedLegendaryWeapon(player);
+    const bonus = weapon?.skill === 'nova' ? weapon.bonus : undefined;
+    const radius = 4.2 + rank * 0.25 + (bonus?.radius ?? 0);
+    const damage = player.damage * 1.8 * (1 + rank * 0.12) * (bonus?.damage ?? 1);
+    this.novaBurst(player, radius, damage, 0.85, weapon?.color);
+    if (hasRelicPower(player, 'nova-echo')) this.echoes.push({ x: player.x, z: player.z, delay: 0.7, radius: radius * 0.8, damage: damage * 0.5, color: weapon?.color ?? 0xffbd73 });
+    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z, weaponId: weapon?.id });
+    if (weapon?.skill === 'nova') this.emit({ type: 'weapon', kind: weapon.id, x: player.x, z: player.z });
   }
 
-  private novaBurst(point: Vec2, radius: number, damage: number, stun: number): void {
-    this.effect('nova', point, radius, 0.65, 0xffbd73);
+  private novaBurst(point: Vec2, radius: number, damage: number, stun: number, color = 0xffbd73, kind = 'nova'): number {
+    this.effect('nova', point, radius, 0.65, color);
+    let hits = 0;
     for (const enemy of this.state.enemies) {
       if (enemy.hp <= 0 || distance(point.x, point.z, enemy.x, enemy.z) > radius + enemy.radius || !hasLineOfSight(this.state.world, point, enemy, 0.1)) continue;
-      this.damageEnemy(enemy, damage, 'nova');
-      if (!enemy.boss) enemy.stun = stun;
+      this.damageEnemy(enemy, damage, kind); hits++;
+      if (!enemy.boss) enemy.stun = Math.max(enemy.stun, stun);
     }
+    return hits;
   }
 
   private dodge(input: InputFrame): void {
@@ -314,7 +346,7 @@ export class GameEngine {
     this.trailPatches = 0; this.trailDistance = 0;
     const movement = Math.hypot(input.moveX, input.moveZ);
     this.dodgeVector = movement > 0.1 ? { x: input.moveX / movement, z: input.moveZ / movement } : { x: Math.sin(player.angle), z: Math.cos(player.angle) };
-    player.dodgeTimer = 0.32; player.invulnerable = 0.28;
+    player.dodgeTimer = 0.32; player.invulnerable = Math.max(player.invulnerable, 0.28);
     player.lastAction = 'dodge';
     player.cooldowns.dodge = skillCooldown(player, 'dodge');
     player.attackTimer = 0; this.pendingCleave = null;
@@ -330,12 +362,36 @@ export class GameEngine {
 
   private usePotion(): void {
     const player = this.state.player;
-    if (player.cooldowns.potion > 0 || player.potions <= 0 || player.hp >= player.maxHp) return;
+    if (player.cooldowns.potion > 0 || potionBlockedReason(this.state)) return;
+    const potion = equippedPotion(player);
+    const before = player.hp;
+    const beforeMana = player.mana;
     player.potions--; player.cooldowns.potion = skillCooldown(player, 'potion');
-    player.lastAction = 'potion';
-    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.6);
-    this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
-    this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z });
+    // A flask is an instant off-hand action. Do not replace an active attack pose/facing.
+    if (player.attackTimer <= 0 && player.dodgeTimer <= 0) player.lastAction = 'potion';
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * potionHealing(player, potion));
+    const healed = player.hp - before;
+    if (potion) {
+      player.mana = Math.min(player.maxMana, player.mana + player.maxMana * potion.ember);
+      const ember = player.mana - beforeMana;
+      let ward = 0, recovered = 0;
+      if (potion.guard > player.invulnerable) {
+        player.invulnerable = potion.guard; ward = potion.guard;
+        // The visual is advanced later in this very step; compensate its first tick
+        // so the last visible ward frame matches actual protection.
+        this.effect('potion-ward', player, 0.95, potion.guard, 0xe8dab1, { remaining: potion.guard + STEP });
+      }
+      for (const skill of potion.reset) {
+        const beforeCooldown = player.cooldowns[skill];
+        player.cooldowns[skill] = Math.max(0, beforeCooldown - potion.recharge);
+        recovered += beforeCooldown - player.cooldowns[skill];
+      }
+      const targets = potion.burst ? this.novaBurst(player, potion.radius, player.damage * potion.burst, 0.5, potion.color, 'potion-burst') : 0;
+      this.emit({ type: 'relic', kind: potion.id, text: potion.name, x: player.x, z: player.z,
+        flaskResult: { healed, ember, ward, recovered, targets } });
+    }
+    if (healed > 0) this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
+    this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z, ...(potion ? { color: '#' + potion.color.toString(16).padStart(6, '0') } : {}) });
   }
 
   private effect(kind: AreaEffect['kind'], point: Vec2, radius: number, duration: number, color: number, values: Partial<AreaEffect> = {}): AreaEffect {
@@ -346,6 +402,15 @@ export class GameEngine {
     };
     this.state.effects.push(effect);
     return effect;
+  }
+
+  private updateRealmPressure(dt: number): void {
+    for (const site of this.realmPressure.tick(this.state.world, this.state.player, dt)) {
+      this.effect('telegraph', site, site.radius, site.warning + 0.38, site.color, {
+        delay: site.warning, damage: site.damage, hostile: true, environmental: site.kind,
+      });
+      this.emit({ type: 'cast', kind: site.kind, x: site.x, z: site.z });
+    }
   }
 
   private markDanger(enemy: Enemy, point: Vec2, radius: number, delay: number, damage: number, linger = 0, innerRadius = 0, shape: { angle?: number; arc?: number } = {}): void {
@@ -377,6 +442,7 @@ export class GameEngine {
       enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
       enemy.windup = Math.max(0, enemy.windup - dt);
       enemy.stun = Math.max(0, enemy.stun - dt);
+      if (enemy.legendaryStaggerCooldown) enemy.legendaryStaggerCooldown = Math.max(0, enemy.legendaryStaggerCooldown - dt);
       if (enemy.stun > 0) {
         // Strong stagger interrupts a committed charge; it must not resume without
         // a fresh tell when the stun pose ends. Light sword flinches retain recovery.
@@ -385,7 +451,13 @@ export class GameEngine {
       }
       const charge = this.charges.get(enemy.id);
       if (charge) {
-        const point = moveWithCollision(this.state.world, enemy, charge.vx * dt, charge.vz * dt, enemy.radius);
+        const travelDt = charge.straight ? Math.min(dt, charge.remaining) : dt;
+        const destination = { x: enemy.x + charge.vx * travelDt, z: enemy.z + charge.vz * travelDt };
+        // A committed Starfall lane never slides sideways around a pillar.
+        if (charge.straight && !hasLineOfSight(this.state.world, enemy, destination, enemy.radius)) {
+          this.charges.delete(enemy.id); enemy.mode = 'idle'; continue;
+        }
+        const point = charge.straight ? destination : moveWithCollision(this.state.world, enemy, charge.vx * dt, charge.vz * dt, enemy.radius);
         enemy.x = point.x; enemy.z = point.z; enemy.mode = 'attack';
         if (!charge.hit && distance(enemy.x, enemy.z, player.x, player.z) < enemy.radius + player.radius + 0.2) {
           this.damagePlayer(enemy.damage * 1.25, 'charge'); charge.hit = true;
@@ -475,7 +547,7 @@ export class GameEngine {
       if (action.type === 'melee') {
         const player = this.state.player;
         const slash = this.effect('slash', enemy, 1.65, 0.25, 0xe29a82, { angle: action.angle, arc: Math.PI * 0.95 });
-        if (this.inEffect(slash, player, player.radius)) this.damagePlayer(action.damage, 'melee');
+        if (inCombatFootprint(this.state.world, slash, player, player.radius)) this.damagePlayer(action.damage, 'melee');
       } else if (action.type === 'shot') {
         const kind: Projectile['kind'] = this.state.chapter === 1 ? 'tide' : this.state.chapter === 4 ? 'thorn' : this.state.chapter > 4 ? 'star' : 'bolt';
         for (let i = 0; i < action.count; i++) {
@@ -483,8 +555,18 @@ export class GameEngine {
           this.spawnProjectile(enemy, action.angle + offset, action.speed, action.damage, true, kind);
         }
       } else if (action.type === 'charge') {
-        this.charges.set(enemy.id, { vx: Math.sin(action.angle) * action.speed, vz: Math.cos(action.angle) * action.speed, remaining: enemy.boss ? 0.55 : 0.42, hit: false });
+        this.charges.set(enemy.id, { vx: Math.sin(action.angle) * action.speed, vz: Math.cos(action.angle) * action.speed, remaining: enemy.boss ? 0.55 : 0.42, hit: false, straight: action.straightCharge });
         enemy.angle = action.angle;
+      } else if (action.spawnPoint) {
+        // Authored Regent witnesses use the exact announced floor position.
+        // Restored witnesses also count against the cap; no repeated spawn loop.
+        const point = action.spawnPoint;
+        if (this.state.enemies.length < 54 && this.livingWitnesses() < 2 && isWalkable(this.state.world, point.x, point.z, ENEMY_BASE.acolyte.radius)
+          && distance(point.x, point.z, this.state.player.x, this.state.player.z) > 1.5) {
+          const summoned = this.createEnemy('acolyte', point);
+          summoned.name = 'Ossuary Witness'; this.state.enemies.push(summoned); this.alerted.add(summoned.id);
+          this.effect('seal', point, 1, 0.7, 0xc1bdaa);
+        }
       } else {
         for (let i = 0; i < action.count && this.state.enemies.length < 54; i++) {
           const angle = this.random.range(0, TAU);
@@ -496,17 +578,53 @@ export class GameEngine {
     this.pendingActions = this.pendingActions.filter(action => action.delay > 0);
   }
 
+  private livingWitnesses(): number {
+    return this.state.enemies.filter(enemy => isOssuaryWitness(this.state.chapter, enemy) && enemy.hp > 0).length;
+  }
+
   private updateBoss(enemy: Enemy, d: number, dt: number): void {
     const player = this.state.player;
-    if (enemy.phase === 1 && enemy.hp <= enemy.maxHp * 0.5) {
+    const chapter = this.state.chapter;
+    const late = isLateKeeperChapter(chapter);
+    if (late) {
+      // Phase changes occur at an action boundary, not by cancelling a
+      // currently committed windup or charge. Damage still resolves normally.
+      if (enemy.keeperTransition) {
+        if (enemy.cooldown > 0) { enemy.mode = 'idle'; return; }
+        enemy.keeperTransition = false;
+      }
+      const targetPhase = lateKeeperPhase(chapter, enemy.hp / enemy.maxHp);
+      // A surviving King crossing both thresholds gets the intermediate
+      // transition and at least one phase-II pattern before phase III.
+      // Lethal damage always wins; there are no invisible HP gates.
+      const needsIntermediatePattern = chapter === 6 && enemy.phase === 2 && enemy.pattern === 0;
+      if (targetPhase > enemy.phase && !needsIntermediatePattern) {
+        const nextPhase = enemy.phase + 1;
+        enemy.phase = nextPhase; enemy.pattern = 0; enemy.intent = undefined;
+        enemy.windup = 0; enemy.attackTimer = 0; enemy.cooldown = KEEPER_TRANSITION_SECONDS;
+        enemy.keeperTransition = true; enemy.mode = 'idle';
+        // Give a clean phase-transition interval; unrelated enemies and their
+        // projectiles remain genuine threats.
+        this.pendingActions = this.pendingActions.filter(action => action.sourceId !== enemy.id);
+        this.state.effects = this.state.effects.filter(effect => !effect.hostile || effect.sourceId !== enemy.id);
+        this.state.projectiles = this.state.projectiles.filter(projectile => !projectile.hostile || projectile.sourceId !== enemy.id);
+        this.charges.delete(enemy.id);
+        this.effect('nova', enemy, 3.4, 0.8, CHAPTERS[chapter]!.palette.emissive);
+        this.toast(nextPhase === 3 ? 'The Hollow King breaks his final oath.' : enemy.name + ' draws on the broken seal.', 'boss-phase-' + nextPhase);
+        this.emit({ type: 'cast', kind: 'keeper-phase', x: enemy.x, z: enemy.z });
+        return;
+      }
+    } else if (enemy.phase === 1 && enemy.hp <= enemy.maxHp * 0.5) {
       enemy.phase = 2;
       enemy.cooldown = 1.6;
       this.effect('nova', enemy, 3.4, 0.8, CHAPTERS[this.state.chapter]!.palette.emissive);
       this.toast(`${enemy.name} draws on the broken seal.`, 'boss-phase');
-      if (this.state.chapter === 0 || this.state.chapter === 3 || this.state.chapter === 6) this.pendingActions.push({ sourceId: enemy.id, delay: 0.9, type: 'summon', angle: 0, damage: 0, count: 2, spread: 0, speed: 0 });
+      if (this.state.chapter === 0) this.pendingActions.push({ sourceId: enemy.id, delay: 0.9, type: 'summon', angle: 0, damage: 0, count: 2, spread: 0, speed: 0 });
     }
-    if (enemy.cooldown > 0) {
-      if (d > 5.5) {
+    // Late keepers cannot mark a distant player through other rooms.
+    const blocked = late && (d > 12 || !hasLineOfSight(this.state.world, enemy, player, 0.12));
+    if (enemy.cooldown > 0 || blocked) {
+      if (d > 5.5 || blocked) {
         const sanctum = this.state.world.rooms.find(room => room.kind === 'sanctum')!;
         const target = { x: clamp(player.x, sanctum.x - sanctum.w / 2 + 2, sanctum.x + sanctum.w / 2 - 2), z: clamp(player.z, sanctum.z - sanctum.d / 2 + 2, sanctum.z + sanctum.d / 2 - 2) };
         this.moveEnemy(enemy, target, dt);
@@ -514,20 +632,34 @@ export class GameEngine {
       return;
     }
     const pattern = enemy.pattern++;
+    if (late) {
+      const plan = planLateKeeper(this.state.world, chapter, pattern, enemy.phase, enemy, player, enemy.angle, 2 - this.livingWitnesses());
+      const color = CHAPTERS[chapter]!.palette.emissive;
+      enemy.intent = plan.name; enemy.windup = plan.windup; enemy.cooldown = plan.cooldown; enemy.mode = 'windup';
+      for (const action of plan.actions) {
+        if (action.kind === 'area') this.markDanger(enemy, action.point, action.radius, action.delay, enemy.damage * action.damageScale,
+          action.linger, action.innerRadius, { angle: action.angle, arc: action.arc });
+        else if (action.kind === 'fan') {
+          this.pendingActions.push({ sourceId: enemy.id, delay: action.delay, type: 'shot', angle: action.angle, damage: enemy.damage * action.damageScale,
+            count: action.count, spread: action.spread, speed: action.speed });
+          this.effect('telegraph', enemy, 2.25, action.delay, color, { delay: action.delay, sourceId: enemy.id, hostile: true, angle: action.angle, arc: action.spread });
+        } else if (action.kind === 'charge') {
+          this.pendingActions.push({ sourceId: enemy.id, delay: action.delay, type: 'charge', angle: action.angle, damage: enemy.damage, count: 0, spread: 0, speed: action.speed, straightCharge: true });
+          for (const point of action.warnings) this.effect('telegraph', point, action.warningRadius, action.delay + 0.55, color, { delay: action.delay, sourceId: enemy.id, hostile: true });
+        } else {
+          this.pendingActions.push({ sourceId: enemy.id, delay: action.delay, type: 'summon', angle: 0, damage: 0, count: 1, spread: 0, speed: 0, spawnPoint: action.point });
+          this.effect('telegraph', action.point, 1.1, action.delay, 0xc1bdaa, { delay: action.delay, sourceId: enemy.id, hostile: true });
+        }
+      }
+      this.emit({ type: 'cast', kind: plan.cue, text: plan.name, x: enemy.x, z: enemy.z });
+      return;
+    }
     const harder = enemy.phase === 2;
     enemy.windup = 1.15; enemy.mode = 'windup';
     enemy.cooldown = harder ? 2.55 : 3.1;
     const fan = (count: number, spread: number, delay = 0.85, angle = enemy.angle, speed = 8.5): void => {
       this.pendingActions.push({ sourceId: enemy.id, delay, type: 'shot', angle, damage: enemy.damage * 0.72, count, spread, speed });
       this.effect('telegraph', enemy, 1.7, delay, CHAPTERS[this.state.chapter]!.palette.emissive, { delay, sourceId: enemy.id, hostile: true, angle, arc: spread });
-    };
-    const pools = (count: number, radius: number, linger: number): void => {
-      for (let i = 0; i < count; i++) {
-        const angle = i / Math.max(1, count - 1) * TAU + enemy.angle;
-        const offset = i === 0 ? 0 : 3.4;
-        const point = nearestWalkable(this.state.world, { x: player.x + Math.sin(angle) * offset, z: player.z + Math.cos(angle) * offset }, 0.2);
-        if (point) this.markDanger(enemy, point, radius, 1 + i * 0.18, enemy.damage * 0.85, linger);
-      }
     };
     switch (this.state.chapter) {
       case 0:
@@ -549,41 +681,18 @@ export class GameEngine {
         }
         break;
       case 1:
-        pools(harder ? 3 : 2, 2.15, 2.4);
-        if (pattern % 2 === 1) fan(5, 1.5, 0.8, enemy.angle, 7.5);
-        enemy.cooldown = harder ? 3 : 3.6;
-        break;
-      case 2:
-        if (pattern % 2 === 0) {
-          for (let i = 0; i < 4; i++) {
-            const angle = i * Math.PI / 2 + (harder ? Math.PI / 4 : 0);
-            this.markDanger(enemy, { x: enemy.x + Math.sin(angle) * 4, z: enemy.z + Math.cos(angle) * 4 }, 2.1, 1.15, enemy.damage * 0.75, 2.1);
-          }
-        } else this.markDanger(enemy, enemy, 4.4, 1.25, enemy.damage * 1.5);
-        break;
-      case 3:
-        if (pattern % 3 === 0) this.pendingActions.push({ sourceId: enemy.id, delay: 0.8, type: 'summon', angle: 0, damage: 0, count: harder ? 3 : 2, spread: 0, speed: 0 });
-        fan(harder ? 7 : 5, 1.8);
-        if (pattern % 2 === 1) this.markDanger(enemy, enemy, 4.5, 1.2, enemy.damage, 0, 1.9);
-        break;
-      case 4:
-        pools(harder ? 4 : 3, 2.3, 3.3);
-        if (pattern % 2 === 1) fan(3, 0.75, 1.1, enemy.angle, 9.5);
-        enemy.cooldown = 3.5;
-        break;
-      case 5:
-        if (pattern % 2 === 0) fan(harder ? 15 : 11, TAU - 0.3, 1.1, enemy.angle, 7.5);
-        else {
-          this.pendingActions.push({ sourceId: enemy.id, delay: 0.9, type: 'charge', angle: enemy.angle, damage: enemy.damage, count: 0, spread: 0, speed: 14 });
-          this.markDanger(enemy, { x: player.x, z: player.z }, 2.4, 1.7, enemy.damage * 0.9);
+      case 2: {
+        const plan = planKeeperPattern(this.state.world, this.state.chapter, pattern, harder, enemy, player, enemy.angle);
+        for (const strike of plan.strikes) {
+          if (strike.kind === 'fan') fan(strike.count, strike.spread, strike.delay, strike.angle, strike.speed);
+          else this.markDanger(enemy, strike.point, strike.radius, strike.delay, enemy.damage * strike.damageScale,
+            strike.linger, strike.innerRadius, { angle: strike.angle, arc: strike.arc });
         }
+        enemy.windup = plan.windup;
+        enemy.cooldown = plan.cooldown;
+        this.emit({ type: 'cast', kind: plan.cue, text: plan.name, x: enemy.x, z: enemy.z });
         break;
-      default:
-        if (pattern % 3 === 0) this.markDanger(enemy, enemy, 6.5, 1.25, enemy.damage * 1.15, 0, 2.5);
-        else if (pattern % 3 === 1) fan(harder ? 11 : 7, 2.1, 0.95, enemy.angle, 9);
-        else pools(harder ? 4 : 3, 2.2, 2.8);
-        if (harder && pattern % 3 === 0) fan(5, 1.8, 1.8, enemy.angle, 7);
-        enemy.cooldown = harder ? 2.9 : 3.4;
+      }
     }
   }
 
@@ -634,11 +743,23 @@ export class GameEngine {
     for (const effect of this.state.effects) {
       if (this.state.phase !== 'playing') break;
       effect.remaining -= dt;
+      if (effect.kind === 'potion-ward') {
+        const player = this.state.player;
+        effect.x = player.x; effect.z = player.z;
+        effect.remaining = Math.min(effect.remaining, player.invulnerable);
+        continue;
+      }
       if (effect.remaining <= 0) continue;
-      if (effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
+      if (effect.damage <= 0) {
+        if (effect.hostile && effect.delay > 0 && effect.sourceId !== 0) {
+          const source = this.state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0);
+          if (!source || source.stun > 0.3) { effect.remaining = 0; continue; }
+        }
+        effect.delay = Math.max(0, effect.delay - dt); continue;
+      }
       if (effect.delay > 0) {
         const source = effect.hostile ? this.state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0) : null;
-        if (effect.hostile && (!source || source.stun > 0.3)) { effect.remaining = 0; continue; }
+        if (effect.hostile && !effect.environmental && (!source || source.stun > 0.3)) { effect.remaining = 0; continue; }
         effect.delay = Math.max(0, effect.delay - dt);
         if (effect.delay > 0) continue;
         effect.kind = effect.interval > 0 ? 'hazard' : 'shockwave';
@@ -648,37 +769,16 @@ export class GameEngine {
       if (effect.triggered && (effect.interval <= 0 || effect.pulse > 0)) continue;
       effect.triggered = true; effect.pulse = effect.interval;
       if (effect.hostile) {
-        if (this.inEffect(effect, this.state.player, this.state.player.radius)) this.damagePlayer(effect.damage, effect.kind);
+        if (inCombatFootprint(this.state.world, effect, this.state.player, this.state.player.radius)) this.damagePlayer(effect.damage, effect.kind);
       } else {
-        for (const enemy of this.state.enemies) if (enemy.hp > 0 && this.inEffect(effect, enemy, enemy.radius)) this.damageEnemy(enemy, effect.damage, 'ember-trail');
+        for (const enemy of this.state.enemies) if (enemy.hp > 0 && inCombatFootprint(this.state.world, effect, enemy, enemy.radius)) this.damageEnemy(enemy, effect.damage, 'ember-trail');
       }
     }
   }
 
-  private inEffect(effect: AreaEffect, point: Vec2, radius: number): boolean {
-    const d = distance(point.x, point.z, effect.x, effect.z);
-    if (d > effect.radius + radius || d < Math.max(0, effect.innerRadius - radius)) return false;
-    if (effect.arc < TAU - 0.01) {
-      const angle = Math.atan2(point.x - effect.x, point.z - effect.z);
-      if (Math.abs(angleDifference(angle, effect.angle)) > effect.arc / 2) {
-        // Outside the sector angle, the closest point lies on one of its radial
-        // edges. Test the actual segment, including its inner/outer corners: adding
-        // separate angular and radial padding otherwise hits beyond the drawn tell.
-        let touchesEdge = false;
-        for (let side = -1; side <= 1; side += 2) {
-          const edgeAngle = effect.angle + side * effect.arc / 2;
-          const ux = Math.sin(edgeAngle); const uz = Math.cos(edgeAngle);
-          const projection = clamp((point.x - effect.x) * ux + (point.z - effect.z) * uz, effect.innerRadius, effect.radius);
-          if (distance(point.x, point.z, effect.x + ux * projection, effect.z + uz * projection) <= radius) { touchesEdge = true; break; }
-        }
-        if (!touchesEdge) return false;
-      }
-    }
-    return hasLineOfSight(this.state.world, effect, point, 0.1);
-  }
 
-  private damageEnemy(enemy: Enemy, raw: number, kind: string): void {
-    if (this.state.phase !== 'playing' || enemy.hp <= 0) return;
+  private damageEnemy(enemy: Enemy, raw: number, kind: string): number {
+    if (this.state.phase !== 'playing' || enemy.hp <= 0) return 0;
     const critical = this.random.chance(this.state.player.critChance);
     const damage = Math.round(raw * (critical ? 1.65 : 1));
     const dealt = Math.min(enemy.hp, damage);
@@ -687,6 +787,7 @@ export class GameEngine {
     this.state.stats.damageDealt += dealt;
     this.emit({ type: 'hit', x: enemy.x, z: enemy.z, amount: damage, critical, kind });
     if (enemy.hp <= 0) this.enemyKilled(enemy);
+    return dealt;
   }
 
   private damagePlayer(raw: number, kind: string): void {
@@ -706,9 +807,13 @@ export class GameEngine {
 
   private enemyKilled(enemy: Enemy): void {
     const state = this.state; const player = state.player;
-    state.stats.kills++;
     this.navigation.delete(enemy.id); this.charges.delete(enemy.id); this.alerted.delete(enemy.id);
     this.emit({ type: 'kill', x: enemy.x, z: enemy.z, kind: enemy.kind });
+    // Witnesses can return on checkpoint recovery, so they are encounter
+    // pressure rather than renewable progression: no XP, loot, gold, mercy
+    // healing or recorded reward-bearing kill. Their removal still resolves.
+    if (isOssuaryWitness(state.chapter, enemy)) return;
+    state.stats.kills++;
     player.hp = Math.min(player.maxHp, player.hp + (player.talents.mercy ?? 0) * 2);
     this.awardExperience(Math.round(ENEMY_BASE[enemy.kind].xp * (1 + state.chapter * 0.15) * (enemy.elite ? 1.6 : 1)));
     const gold = enemy.boss ? 90 + state.chapter * 30 : this.random.int(3, 9) + state.chapter * 2;
@@ -727,9 +832,32 @@ export class GameEngine {
       const point = nearestWalkable(state.world, { x: enemy.x - 0.4, z: enemy.z + 0.25 }, 0.18) ?? { x: enemy.x, z: enemy.z };
       state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
     }
+    // The ordinary drop (including the existing boss relic) is never replaced.
+    // An elite can leave an additional weapon only within the ordinary floor budget.
+    if (enemy.boss || (enemy.elite && state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS && eliteLegendaryRoll(state.seed, state.chapter, enemy.id))) {
+      const id = this.nextId++;
+      const item = createLegendaryWeapon(state.chapter, player.level, `weapon-${state.seed}-${id}`);
+      const point = nearestWalkable(state.world, { x: enemy.x + 0.65, z: enemy.z - 0.5 }, 0.18) ?? { x: enemy.x, z: enemy.z };
+      state.loot.push({ id, kind: 'item', ...point, item, amount: 1, ...(enemy.boss ? { bossWeapon: true as const } : {}) });
+    }
     if (!enemy.boss && state.loot.filter(drop => drop.kind === 'flask').length < MAX_GROUND_FLASKS && this.random.chance(0.09)) {
       const point = nearestWalkable(state.world, { x: enemy.x, z: enemy.z - 0.4 }, 0.18) ?? { x: enemy.x, z: enemy.z };
       state.loot.push({ id: this.nextId++, kind: 'flask', ...point, amount: 1 });
+    }
+    // Independent bonus loot: original equipment, flask charges and the combat RNG
+    // stay intact. The ordinary cap still reserves the mandatory boss relic.
+    if (state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS) {
+      const potionRandom = new Random(this.random.state ^ enemy.id ^ 0x9e3779b9);
+      const chance = enemy.boss ? POTION_DROP_CHANCE.boss : enemy.elite ? POTION_DROP_CHANCE.elite : POTION_DROP_CHANCE.ordinary;
+      if (potionRandom.chance(chance)) {
+        const pool = availablePotionPool(state);
+        if (pool.length) {
+          const id = this.nextId++;
+          const item = rollLegendaryPotion(potionRandom, state.chapter, player.level, `flask-${state.seed}-${id}`, [...pool]);
+          const point = nearestWalkable(state.world, { x: enemy.x + 0.7, z: enemy.z + 0.55 }, 0.18) ?? { x: enemy.x, z: enemy.z };
+          state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
+        }
+      }
     }
     if (enemy.boss) {
       state.objective.bossDefeated = true; state.world.exit.active = true;
@@ -762,8 +890,17 @@ export class GameEngine {
 
   private collectLoot(radius: number): void {
     const player = this.state.player;
-    this.state.loot = this.state.loot.filter(drop => {
-      if (distance(drop.x, drop.z, player.x, player.z) > radius || !hasLineOfSight(this.state.world, player, drop, 0.1)) return true;
+    // A single free slot should not be taken by a common item while a nearby
+    // legendary vessel is collected in the same step. Never discard either reward.
+    const close = (drop: GameState['loot'][number]) => distance(drop.x, drop.z, player.x, player.z) <= radius
+      && hasLineOfSight(this.state.world, player, drop, 0.1);
+    const priority = this.state.loot.filter(drop => getLegendaryPotion(drop.item?.power) && close(drop));
+    const preferred = new Set(priority.map(drop => drop.id));
+    const ordered = priority.length ? [...priority, ...this.state.loot.filter(drop => !preferred.has(drop.id))] : this.state.loot;
+    let collectedFlask = false;
+    let collectedWeapon = false;
+    this.state.loot = ordered.filter(drop => {
+      if (!close(drop)) return true;
       if (drop.kind === 'gold') {
         player.gold = Math.min(10_000_000, player.gold + drop.amount);
         this.emit({ type: 'pickup', kind: 'gold', amount: drop.amount, x: drop.x, z: drop.z });
@@ -773,12 +910,25 @@ export class GameEngine {
         this.emit({ type: 'pickup', kind: 'flask', text: 'Restorative flask replenished', x: drop.x, z: drop.z });
       } else if (drop.item) {
         if (player.inventory.length >= INVENTORY_CAPACITY) { this.toast('Your pack is full. Salvage an unequipped item to make room.', 'full-pack', 5); return true; }
-        player.inventory.push(drop.item); this.state.stats.itemsFound++;
-        if (!player.equipment[drop.item.slot]) { player.equipment[drop.item.slot] = drop.item; deriveStats(player); }
-        this.emit({ type: 'pickup', kind: 'item', text: drop.item.name, color: RARITY_COLORS[drop.item.rarity], x: drop.x, z: drop.z });
+        this.receiveItem(drop.item, drop);
+        if (getLegendaryPotion(drop.item.power)) collectedFlask = true;
+        if (drop.item.legendaryWeaponId) collectedWeapon = true;
       }
       return false;
     });
+    // Save after the full filter, never while an item exists both on the floor and in the pack.
+    if (collectedFlask) this.emit({ type: 'save', kind: 'legendary-flask' });
+    if (collectedWeapon) this.emit({ type: 'save', kind: 'legendary-weapon' });
+  }
+
+  private receiveItem(item: import('./types').Item, point: Vec2): void {
+    const player = this.state.player;
+    player.inventory.push(item); this.state.stats.itemsFound++;
+    // A flask changes F; never silently equip one. Gate recovery uses this same
+    // helper, with its save emitted only after the ground item has been removed.
+    if (!player.equipment[item.slot] && !getLegendaryPotion(item.power)) { player.equipment[item.slot] = item; deriveStats(player); }
+    this.emit({ type: 'pickup', kind: 'item', text: item.name, color: RARITY_COLORS[item.rarity], x: point.x, z: point.z,
+      weaponId: item.legendaryWeaponId, ...(item.power ? { itemPower: item.power } : {}) });
   }
 
   private interact(): void {
@@ -813,6 +963,13 @@ export class GameEngine {
       return;
     }
     if (prompt.kind === 'exit') {
+      // Recover the unique keeper reward even after a distant ranged kill.
+      // The shared interaction prompt has already checked pack capacity.
+      const reward = state.loot.find(drop => drop.bossWeapon && drop.item);
+      if (reward?.item) {
+        this.receiveItem(reward.item, player);
+        state.loot = state.loot.filter(drop => drop.id !== reward.id);
+      }
       state.stats.chaptersCleared = Math.max(state.stats.chaptersCleared, state.chapter + 1);
       state.phase = state.chapter === 6 ? 'victory' : 'chapter-complete';
       state.projectiles = []; state.effects = []; this.pendingActions = []; this.playerPath = []; this.echoes = [];
@@ -877,8 +1034,8 @@ export class GameEngine {
     for (const key of Object.keys(state.player.cooldowns) as SkillId[]) state.player.cooldowns[key] = 0;
     for (const enemy of state.enemies) {
       enemy.x = enemy.spawnX; enemy.z = enemy.spawnZ; enemy.hp = enemy.maxHp;
-      enemy.windup = 0; enemy.attackTimer = 0; enemy.hurtTimer = 0; enemy.stun = 0;
-      enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.mode = 'idle';
+      enemy.windup = 0; enemy.attackTimer = 0; enemy.hurtTimer = 0; enemy.stun = 0; enemy.legendaryStaggerCooldown = 0;
+      enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.intent = undefined; enemy.keeperTransition = false; enemy.mode = 'idle';
     }
     this.toast('Returned to the last bound ward. Your progress is intact.', 'checkpoint');
     this.updateDiscovery();
@@ -889,6 +1046,10 @@ export class GameEngine {
     const player = this.state.player;
     const item = player.inventory.find(entry => entry.id === id);
     if (!item || player.equipment[item.slot]?.id === item.id) return false;
+    const blocked = potionEquipBlockedReason(player, item);
+    if (blocked) { this.toast(blocked, 'flask-recovery'); return false; }
+    // A weapon swap cannot retroactively change a cleave already in windup.
+    if (item.slot === 'weapon') this.pendingCleave = null;
     player.equipment[item.slot] = item;
     deriveStats(player);
     this.emit({ type: 'toast', text: `${item.name} equipped`, color: RARITY_COLORS[item.rarity] });
@@ -995,6 +1156,7 @@ export class GameEngine {
     this.nextId = saved.nextId;
     this.random = new Random(saved.rngState);
     candidate.enemies = saved.enemies.map(enemy => this.createEnemy(enemy.kind, { x: enemy.x, z: enemy.z }, enemy.elite, enemy.id, enemy.encounterId));
+    for (const enemy of candidate.enemies) if (isOssuaryWitness(saved.chapter, enemy)) enemy.name = 'Ossuary Witness';
     // Restored encounters receive fresh, fair windups without consuming the saved future random stream.
     for (const enemy of candidate.enemies) enemy.cooldown = 1.5;
     this.random.state = saved.rngState;

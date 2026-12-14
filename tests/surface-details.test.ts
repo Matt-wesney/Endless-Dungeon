@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CHAPTERS } from '../src/game/content';
 import { createWorld } from '../src/game/world';
-import { planSurfaceDetails, planBoundaryDetails, BOUNDARY_DETAIL_LIMIT, SURFACE_DETAIL_HEIGHT, SURFACE_DETAIL_LIMIT, SURFACE_DETAIL_Y } from '../src/engine/surface-details';
+import { pressureSites } from '../src/game/realm-pressure';
+import { planSurfaceDetails, planBoundaryDetails, BOUNDARY_DETAIL_LIMIT, PRESSURE_DETAIL_CLEARANCE, SURFACE_DETAIL_HEIGHT, SURFACE_DETAIL_LIMIT, SURFACE_DETAIL_Y } from '../src/engine/surface-details';
 
 test('every realm has deterministic, bounded inlays and seeded wear independent of progression state', () => {
   const identities = new Set<string>();
@@ -93,4 +94,26 @@ test('wall fittings stay on existing faces or caps in every orientation and real
     }
     assert.ok(total > 0 && total < BOUNDARY_DETAIL_LIMIT);
   }
+});
+
+test('floor details leave all eight authored pressure grates and their warning rings clear', () => {
+  assert.equal(PRESSURE_DETAIL_CLEARANCE, .35);
+  let sitesChecked = 0;
+  for (const chapter of CHAPTERS) {
+    const sites = pressureSites(chapter.id);
+    sitesChecked += sites.length;
+    for (const seed of [0, 17, 24601, 24602, 0xffffffff]) {
+      const details = planSurfaceDetails(createWorld(chapter.id, seed), chapter.biome);
+      for (const detail of details) {
+        const c = Math.abs(Math.cos(detail.yaw)), s = Math.abs(Math.sin(detail.yaw));
+        const ex = (c * detail.width + s * detail.depth) / 2;
+        const ez = (s * detail.width + c * detail.depth) / 2;
+        for (const site of sites) {
+          assert.ok(Math.hypot(detail.x - site.x, detail.z - site.z) + .000001 >=
+            site.radius + PRESSURE_DETAIL_CLEARANCE + Math.hypot(ex, ez), site.id);
+        }
+      }
+    }
+  }
+  assert.equal(sitesChecked, 8);
 });

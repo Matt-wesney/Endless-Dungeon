@@ -32,6 +32,11 @@ export class CombatEffectFactory {
     outline.rotation.x = fill.rotation.x = -Math.PI / 2;
     fill.position.y = -0.003;
     group.add(outline, fill);
+    if (effect.kind === 'potion-ward') {
+      const innerWard = new Mesh(this.ring, material);
+      innerWard.rotation.x = -Math.PI / 2; innerWard.scale.setScalar(0.78);
+      group.add(innerWard);
+    }
     if (inner > 0) {
       // Keep the safe hole exact; the border sits on the dangerous side of it.
       const boundaryGeometry = new RingGeometry(inner, Math.min(1, inner + 0.014), 64, 1, isArc ? start : 0, isArc ? effect.arc : Math.PI * 2);
@@ -74,7 +79,7 @@ export class CombatEffectFactory {
     const warning = effect.kind === 'telegraph' || effect.kind === 'hazard';
     // A shrinking impact would falsely tell the player that part of the struck
     // area is safe. Expansion is reserved for non-damaging decorative effects.
-    const contact = warning || effect.damage > 0 || effect.kind === 'slash' || effect.kind === 'shockwave' || effect.kind === 'nova';
+    const contact = warning || effect.damage > 0 || effect.kind === 'slash' || effect.kind === 'shockwave' || effect.kind === 'nova' || effect.kind === 'potion-ward';
     visual.group.scale.setScalar(contact ? effect.radius : effect.radius * (0.5 + (1 - lifetime) * 0.5));
     visual.material.opacity = warning ? 0.82 : lifetime * 0.9;
     const warningProgress = 1 - Math.max(0, Math.min(1, effect.delay / Math.max(0.001, visual.warningDuration)));
@@ -84,6 +89,10 @@ export class CombatEffectFactory {
       const contactLifetime = Math.max(0, Math.min(1, effect.remaining / Math.max(0.01, visual.contactDuration)));
       visual.material.opacity = contactLifetime * 0.9;
       visual.fillMaterial.opacity = contactLifetime * 0.23;
+    }
+    if (effect.kind === 'potion-ward') {
+      visual.material.opacity = Math.min(0.9, effect.remaining * 4);
+      visual.fillMaterial.opacity = Math.min(0.045, effect.remaining * 0.2);
     }
     if (effect.kind === 'slash') { visual.material.opacity = lifetime * 0.75; visual.fillMaterial.opacity = lifetime * 0.14; }
   }

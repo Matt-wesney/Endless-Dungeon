@@ -9,12 +9,21 @@ import { assertModalFocusLoop } from './ui-browser-helpers.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const targeted = process.argv.includes('--targeted');
+const shardArgs = process.argv.slice(2).filter(arg => arg.startsWith('--shard='));
+assert.ok(shardArgs.length <= 1, 'Specify at most one production shard');
+const shard = shardArgs[0]?.slice('--shard='.length);
+assert.ok(shard === undefined || ['opening', 'chapters', 'finale'].includes(shard), 'Unknown production shard');
+assert.ok(!(targeted && shard), '--targeted and --shard are mutually exclusive');
+const full = !targeted && !shard;
+const openingReview = full || shard === 'opening';
+const chapterReview = full || targeted || shard === 'chapters';
+const finaleReview = full || targeted || shard === 'finale';
 // Fixture saves come only from the ordinary-input campaign test, never edited game state.
 const generated = spawnSync(process.execPath, ['--import', 'tsx', '--test', 'tests/simulation-campaign.test.ts'], { cwd: repo, env: { ...process.env, ED_EXPORT_CAMPAIGN_FIXTURES: '1' }, stdio: 'inherit' });
 assert.equal(generated.status, 0, `Campaign fixture generation failed${generated.error ? `: ${generated.error.message}` : ''}`);
 const output = `${repo}/artifacts/production-review`;
 const base = 'http://127.0.0.1:4175';
-const reportPath = `${output}/${targeted ? 'report-targeted' : 'report'}.json`;
+const reportPath = `${output}/${targeted ? 'report-targeted' : shard ? `report-${shard}` : 'report'}.json`;
 const chapters = JSON.parse(await readFile(`${repo}/artifacts/production-chapter-saves.json`, 'utf8'));
 const opening = JSON.parse(await readFile(`${repo}/artifacts/production-opening-cache-save.json`, 'utf8'));
 const boss = JSON.parse(await readFile(`${repo}/artifacts/production-first-boss-save.json`, 'utf8'));
@@ -25,8 +34,8 @@ await mkdir(output, { recursive: true });
 const report = {
   passed: false,
   status: 'running',
-  mode: targeted ? 'targeted-final-build' : 'full-production-review',
-  scope: targeted ? 'Opened reliquary via real input, chapter V, repeated scene resources, saved victory/journal/reload/focus, and runtime error collection.' : 'Fresh opening and discovery, earned equipment, optional route, preferences, all seven chapters, resource stability, Bellkeeper combat, saved victory/reload, and runtime error collection.',
+  mode: targeted ? 'targeted-final-build' : shard ? `production-${shard}` : 'full-production-review',
+  scope: shard ? { opening: 'Fresh opening, actual discovery/combat, earned equipment and real reliquary route', chapters: 'Preferences, seven distinct restored chapters and repeated-scene resources', finale: 'Actual Bellkeeper combat, saved victory, journal, reload and focus' }[shard] : targeted ? 'Opened reliquary via real input, chapter V, repeated scene resources, saved victory/journal/reload/focus, and runtime error collection.' : 'Fresh opening and discovery, earned equipment, optional route, preferences, all seven chapters, resource stability, Bellkeeper combat, saved victory/reload, and runtime error collection.',
   appBuild: (await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')).match(/assets\/(index-[^\"]+\.js)/)?.[1],
   method: targeted ? 'Final-build targeted review. Valid ordinary-input campaign fixtures restored through the real Continue button, actual ground navigation to the used reliquary, native full-frame JPEGs, read-only diagnostics. No simulation or renderer mutation API.' : 'Real production dist and native browser JPEG screenshots. Fresh new descent and discovery use actual input. Later chapters, earned equipment, boss checkpoint, and victory use valid version-2 fixtures from the ordinary-input campaign bot, restored via localStorage and the real Continue button. No simulation or renderer mutation API used.',
   environment: 'Headless Chromium with software SwiftShader. Functional and visual evidence, not a hardware GPU benchmark or human campaign playthrough.',
@@ -42,14 +51,27 @@ let page;
 const checkpointReport = () => writeFileSync(reportPath, JSON.stringify(report, null, 2));
 const record = name => { report.checks.push(name); checkpointReport(); console.log(`PASS ${name}`); };
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
+async function diagnosticSnapshot() {
+  let timer;
+  try {
+    return await Promise.race([
+      snapshot().catch(() => null),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
 const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
 const settings = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), SETTINGS_KEY);
 const storedSave = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
 const rendered = async (count = 3) => { const before = await snapshot(); await waitState(target => window.__ENDLESS_DUNGEON__.snapshot().frames >= target, before.frames + count); };
 const capture = async name => {
   const file = `${name}.jpg`;
+  const start = Date.now();
+  report.captureInProgress = { file, startedAt: new Date(start).toISOString() };
+  checkpointReport();
   await page.screenshot({ path: `${output}/${file}`, type: 'jpeg', quality: 86, timeout: screenshotTimeout });
-  report.captures.push({ file, viewport: page.viewportSize(), settings: await settings(), state: await snapshot() });
+  report.captures.push({ file, viewport: page.viewportSize(), settings: await settings(), state: await snapshot(), wallMs: Date.now() - start });
+  delete report.captureInProgress;
   checkpointReport();
   console.log(`CAPTURE ${file}`);
 };
@@ -84,11 +106,68 @@ async function preset(value) {
   assert.equal((await settings()).quality, value);
   await rendered();
 }
+// This callback executes in the browser and uses read-only production state.
+// A stalled route must not gain extra wall time just because SwiftShader is slow.
+function waypointObservation(target) {
+  const state = window.__ENDLESS_DUNGEON__.snapshot();
+  const distance = Math.hypot(state.player.x - target.x, state.player.z - target.z);
+  const elapsed = state.time - target.startTime;
+  const status = state.phase !== 'playing' ? 'interrupted'
+    : elapsed > target.simulationBudget ? 'simulation-deadline'
+    : distance < 1.25 ? 'arrived'
+    : distance <= target.previousDistance - 0.45 ? 'progress'
+    : null;
+  return status ? { status, distance, elapsed, frame: state.frames, phase: state.phase,
+    x: state.player.x, z: state.player.z } : false;
+}
+
 async function clickGround(x, z) {
-  const point = await page.evaluate(({ x, z }) => window.__ENDLESS_DUNGEON__.project(x, z), { x, z });
+  const initial = await page.evaluate(({ x, z }) => {
+    const game = window.__ENDLESS_DUNGEON__;
+    const state = game.snapshot(), point = game.project(x, z);
+    const hit = document.elementFromPoint(point.x, point.y);
+    return { point, hit: hit?.id || hit?.tagName || null, phase: state.phase,
+      x: state.player.x, z: state.player.z, time: state.time, frame: state.frames };
+  }, { x, z });
+  const { point } = initial;
+  const attempt = { target: { x, z }, initial, samples: [], status: 'projected' };
+  (report.navigationAttempts ??= []).push(attempt);
+  checkpointReport();
+  console.log(`ROUTE start ${JSON.stringify({ target: attempt.target, initial })}`);
+  assert.equal(initial.phase, 'playing', 'Ground navigation requires an active descent');
   assert.ok(point.visible && point.x > 0 && point.x < page.viewportSize().width && point.y > 0 && point.y < page.viewportSize().height, `Ground point (${x},${z}) is visible`);
+  assert.equal(initial.hit, 'world-canvas', 'Projected ground click must reach the real canvas, not an overlay');
+  const started = Date.now();
   await page.mouse.click(point.x, point.y);
-  await waitState(target => { const p = window.__ENDLESS_DUNGEON__.snapshot().player; return Math.hypot(p.x - target.x, p.z - target.z) < 1.25; }, { x, z });
+  attempt.status = 'clicked'; checkpointReport();
+  let previousDistance = Math.hypot(initial.x - x, initial.z - z);
+  // Keep the previous 45s no-progress gate; only actual progress earns another
+  // window. Hard bounds: six simulation seconds and 150 wall seconds total.
+  // Arrival tolerance, quality, native input and all route waypoints are unchanged.
+  try {
+    for (;;) {
+      const remaining = 150_000 - (Date.now() - started);
+      assert.ok(remaining > 0, 'Ground route exceeded its absolute wall deadline');
+      const observation = await page.waitForFunction(waypointObservation, {
+        x, z, startTime: initial.time, previousDistance, simulationBudget: 6,
+      }, { timeout: Math.min(45_000, remaining) });
+      let sample;
+      try { sample = await observation.jsonValue(); } finally { await observation.dispose(); }
+      attempt.samples.push({ ...sample, wallMs: Date.now() - started });
+      attempt.status = sample.status; checkpointReport();
+      console.log(`ROUTE sample ${JSON.stringify(attempt.samples.at(-1))}`);
+      assert.ok(sample.status === 'arrived' || sample.status === 'progress',
+        `Ground route (${x},${z}) failed: ${JSON.stringify(sample)}`);
+      if (sample.status === 'arrived') break;
+      previousDistance = sample.distance;
+    }
+  } catch (error) {
+    attempt.status = 'failed'; attempt.error = String(error); attempt.wallMs = Date.now() - started;
+    checkpointReport();
+    attempt.finalSnapshot = await diagnosticSnapshot();
+    checkpointReport();
+    throw error;
+  }
   // Finish the remaining path and camera follow before projecting another click.
   await rendered(3);
 }
@@ -124,7 +203,9 @@ try {
   report.browser = browser.version();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await context.addInitScript(key => { if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ quality: 'high', volume: 0, reducedMotion: false, hudScale: 1, cameraShake: 1, cameraZoom: 1 })); }, SETTINGS_KEY);
-  if (targeted) await context.addInitScript(({ key, save }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, save); }, { key: SAVE_KEY, save: opening.save });
+  // The fresh title reads save availability at startup, so seed each independent shard before navigation.
+  const initialFixture = targeted || shard === 'chapters' ? opening : shard === 'finale' ? boss : null;
+  if (initialFixture) await context.addInitScript(({ key, save }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, save); }, { key: SAVE_KEY, save: initialFixture.save });
   page = await context.newPage();
   page.setDefaultTimeout(45_000);
   page.on('pageerror', error => report.errors.push(error.message));
@@ -135,7 +216,7 @@ try {
   await page.getByRole('heading', { name: 'The Hollow Crown', exact: true, level: 1 }).waitFor();
   assert.equal(await page.locator('.ed-build-label').textContent(), 'Single player · Keyboard & mouse');
   record('Production application initializes with its expected title, supported controls, and real read-only diagnostics');
-  if (!targeted) {
+  if (openingReview) {
     await capture('title-high');
     record('Fresh High title initializes at 1440×900 with production-pass identity');
 
@@ -208,12 +289,12 @@ try {
     await page.keyboard.press('Escape');
     record('Valid post-cache checkpoint shows optional completion, earned relic power, persistent protection/equip and two memories');
 
-  } else {
+  } else if (targeted || shard === 'chapters') {
     await restore(opening);
   }
-  await reviewReliquary();
+  if (openingReview || targeted) await reviewReliquary();
 
-  if (!targeted) {
+  if (full || shard === 'chapters') {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openSettings();
     await page.locator('#ed-hud-scale').fill('120');
@@ -240,6 +321,7 @@ try {
 
   }
 
+  if (chapterReview) {
   await preset('balanced');
   await page.setViewportSize({ width: 1280, height: 800 });
   const baseline = await restore(chapters[0]);
@@ -256,9 +338,12 @@ try {
   assert.equal(firstRepeat.render.textures, secondRepeat.render.textures);
   report.cleanup = { sequence: targeted ? 'I → V → I → I' : 'I → seven-chapter tour → I → I', first: baseline.render, afterChapterReview: firstRepeat.render, repeatedAgain: secondRepeat.render, note: 'Shared actor and physical-material caches are expected to warm. Repeated identical scenes must stop accumulating geometries/textures.' };
   record('Chapter replacement stabilizes live geometry and texture counts after cache warmup');
+  }
 
-  if (!targeted) {
+  if (full || shard === 'finale') {
+    if (shard === 'finale') await page.setViewportSize({ width: 1280, height: 800 });
     await restore(boss);
+    if (shard === 'finale') await preset('balanced');
     assert.equal(await page.locator('[data-node=boss-name]').textContent(), 'Bellkeeper Veyr');
     // Walk the existing east-wing corridor and central nave using normal navigation.
     for (const point of [[12, -7], [5, -7], [0, -10], [0, -17], [0, -23]]) await clickGround(...point);
@@ -275,6 +360,7 @@ try {
 
   }
 
+  if (finaleReview) {
   await restore(victory, 'victory');
   assert.equal(await page.locator('#ed-outcome-title').textContent(), 'The crown is hollow.');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'quit');
@@ -305,12 +391,13 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'quit');
   report.completedReload = { state: await snapshot(), focusedAction: await page.evaluate(() => document.activeElement.dataset.action) };
   record('Protected new-descent cancellation and full page reload retain the completed save');
+  }
   assert.deepEqual(report.errors, []);
   report.passed = true;
   record('No browser exceptions or WebGL shader errors across the production review');
 } catch (error) {
   report.failure = String(error);
-  if (page) { try { report.failureSnapshot = await snapshot(); } catch {} await page.screenshot({ path: `${output}/failure.jpg`, type: 'jpeg', quality: 86, timeout: 15_000 }).catch(() => {}); }
+  if (page) { report.failureSnapshot = await diagnosticSnapshot(); checkpointReport(); await page.screenshot({ path: `${output}/failure.jpg`, type: 'jpeg', quality: 86, timeout: 15_000 }).catch(() => {}); }
   console.error(error);
   process.exitCode = 1;
 } finally {

@@ -120,7 +120,7 @@ An input must produce the intended state transition by the next appropriate simu
 
 Use distinct silhouettes and behavior for approach, pressure, support, and area denial. The first-pass roster may share rigging and materials, but the role must be apparent through movement and attack. Avoid tracking attacks that remain locked to the player until their damage frame without a designed dodge rule. Enemies must recover after attacks and obey collision and arena bounds.
 
-Bosses are encounters with readable loops, not simply larger health pools. Phase changes require a clear cue, a finite transition, and a valid path back to normal play. Death, victory, and chapter transition are mutually coherent states. The game must not keep damaging a player behind a victory or pause screen.
+Bosses are encounters with readable loops, not simply larger health pools. Phase changes require a clear cue, a finite transition, and a valid path back to normal play. The late keeper encounter pass uses three named patterns per keeper, committed geometry, and bounded recovery; the Hollow King uses 65% and 30% health thresholds for three phases, entering the intermediate phase before the finale if he survives a burst across both thresholds. Lethal damage is not gated. See [LATE_KEEPERS.md](LATE_KEEPERS.md). Death, victory, and chapter transition are mutually coherent states. The game must not keep damaging a player behind a victory or pause screen.
 
 ## 5. Progression, items, and economy
 
@@ -139,6 +139,10 @@ Loot uses clear rarity treatments, item names, and useful differences. A higher 
 - Economy: gold or salvage must have implemented sinks before accumulating as meaningless numbers. Trading, monetization, and a live-service economy are outside this first pass.
 
 Damage, health, experience, rewards, and affixes must be data-driven. No item may grant a benefit that the combat model does not implement. The UI must display the same derived statistics used by the simulation. Save loading validates item values and progression bounds before applying them.
+
+### Legendary flask collection
+
+Legendary flasks are reusable vessels in the existing relic slot, not an extra slot or independent consumable economy. Four chapter-themed vessels per realm alter the F-key ability using the same four charges, three-second cooldown and ward refills. They support five tactical roles: renewal, ward, ember, tempo and rupture. Stronger healing is conditional on critical life; short protection is never additive, and offensive/resource options need a meaningful tactical benefit at full life. Optional bonus drops preserve ordinary equipment and mandatory boss/cache rewards, and prioritize unowned native vessels before earlier ones. Authored fine-voxel silhouettes, contrasting fittings, lore and exact effect readouts communicate each role without requiring color alone. Relic changes involving a flask wait for its shared recovery to finish; rare pickups prioritize a nearby vessel when pack space is scarce, save it promptly, and never auto-equip it. See the [flask catalog and review](LEGENDARY_POTIONS.md) for rules and first-pass tuning. Human playtesting and visual review remain required.
 
 ### Failure and recovery
 

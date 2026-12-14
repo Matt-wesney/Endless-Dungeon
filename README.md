@@ -24,7 +24,7 @@ The [first playable cathedral capture](docs/media/first-playable.jpg) remains av
 
 ### [Play The Hollow Crown](https://dovvnloading.github.io/Endless-Dungeon/)
 
-Open the game in a **desktop browser with WebGL2, a keyboard, and a mouse**. Choose **Begin the descent**, or **Continue your descent** when a validated checkpoint is available. Open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings → Rendering quality → Balanced or Low**.
+Open the game in a **desktop browser with WebGL2 and a keyboard**. Mouse combat is optional. Choose **Begin the descent**, or **Continue your descent** when a validated checkpoint is available. Open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings → Rendering quality → Balanced or Low**.
 
 The title and pause menus provide **Save files** to download or import a checkpoint. Progress is stored locally in that browser; it is not synchronized to an account. Import previews the chapter, level, and discoveries and requires explicit confirmation before replacing a descent.
 
@@ -32,7 +32,7 @@ GitHub Pages publishes the production build from `main` only after its quality a
 
 ## Play locally
 
-Use **Node.js 22.12 or newer** and npm. CI uses Node.js 24. A desktop browser with WebGL2, a keyboard, and a mouse is the supported first-pass setup.
+Use **Node.js 22.12 or newer** and npm. CI uses Node.js 24. A desktop browser with WebGL2 and a keyboard is the supported first-pass setup; combat can use the mouse or keyboard.
 
 ```bash
 git clone https://github.com/dovvnloading/Endless-Dungeon.git
@@ -58,6 +58,8 @@ Begin at **the Last Hearth**, a safe arrival below the cathedral. The nearby lec
 
 Clear the guardians around each ward-seal. Approach a seal and press **E** to bind it and establish a checkpoint. Three bound seals wake the chapter's keeper. Defeat the keeper, reach the open descent gate, and press **E** to continue. Each chapter also contains two memories and a guarded reliquary; these rewards are optional and persist through checkpoint recovery.
 
+In the Drowned Archive and Cinderworks, marked floor drains and furnace vents prime when you approach. Their bright rings and distinct warning sounds precede a single pressure burst; leave the ring before it resolves. Wards and arrival checkpoints are outside these machinery footprints. The Archivist and Furnace Saint each cycle three named, committed attack patterns with explicit recovery windows and a second-phase variation. See [the realm-pressure production note](docs/REALM_PRESSURE.md) for mechanics and verification limits.
+
 Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enemies, and Cinder Nova when you need space. Dodge away from marked attacks and use a flask before the next hit becomes fatal. Equipment and talent choices improve the Ashwarden as the descent continues.
 
 ### Controls
@@ -69,6 +71,8 @@ Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enem
 | **Left mouse** on ground | Move to the destination |
 | **Shift + left mouse** | Force attack toward the cursor |
 | **Right mouse** | Ember Lance |
+| **Z** / **X** | Cleave / Ember Lance toward current keyboard aim (hold to repeat) |
+| **R** / **C** | Cycle visible nearby foes / release target |
 | **Q** | Cinder Nova |
 | **Space** | Dodge |
 | **F** | Restorative flask |
@@ -79,6 +83,8 @@ Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enem
 | **Esc** | Pause, go back from a nested menu, or close the current folio |
 | **Arrow keys / Home / End** in the pack | Inspect adjacent, first, or last items |
 
+Keyboard combat uses the last movement direction when no enemy is locked. Press R to cycle living, visible enemies within 12 meters and clear line of sight; C releases. A lock tracks a foe, not the projectile, and is lost on death, obstruction, leaving range/view, or a pause. It never moves you automatically or alters attack range. A mouse button returns control to pointer aim. Pause or a modal releases the lock and held keys, but preserves keyboard-facing aim; a new world resets the remembered movement direction. Tab remains normal menu/browser focus navigation.
+
 The interface pauses and isolates gameplay input while a blocking panel is open. Equipment, Talents and Chronicle share direct navigation. **Back / Escape** returns through nested menus; **Close** leaves the panel chain. Use **Save & return to title** in the pause menu to leave a run. Starting a new descent asks for confirmation before replacing an existing checkpoint.
 
 ## What is in this pass
@@ -88,8 +94,10 @@ The interface pauses and isolates gameplay input while a blocking panel is open.
 - **An expanded opening:** eleven named regions, a safe sanctuary, an optional reliquary route, Sister Ilyra and her retinue, and Bellkeeper patterns with paired tolls, locked sweeps, and staggered strikes.
 - **Fourteen collected memories and seven guarded relic caches**, with physical interaction objects, shared eligibility prompts, persistent discoveries, and a collected-only memory journal.
 - **A complete baseline combat kit:** directional melee, a piercing projectile, area damage, dodge, healing, telegraphed enemies, and boss encounters.
-- **Three actual relic powers:** delayed Cinder Nova echoes, an Ember Lance redirect, and damaging trails left by dodges. These are gameplay effects rather than descriptive bonuses.
+- **Three original relic powers:** delayed Cinder Nova echoes, an Ember Lance redirect, and damaging trails left by dodges.
+- **28 legendary flasks:** four themed vessels per chapter, with individually authored roles, lore and fine-voxel loot/inspection art. Bonus drops never replace standard equipment; enemies can award a flask (8% ordinary, 35% elite, boss guaranteed if capacity and an unowned vessel permit). Equip one in the relic slot to change **F**; it uses the same four-charge pool and three-second cooldown. [Flask catalog and design review](docs/LEGENDARY_POTIONS.md). Balance and runtime visual review remain subject to validation.
 - **Character progression:** experience, levels, ranked talents, weapon/armor/relic equipment, rarity and stat modifiers, accurate replacement comparison, sorting/filtering, item protection, rare-salvage confirmation, and flask refills at awakened wards.
+- **Legendary arsenal:** seven chapter-themed weapons with scaled legendary stats, real equipped-only Cleave/Lance/Nova powers, original emissive voxel sculpts shared between loot, held blades and inventory portraits, and bounded signature particles. Each boss leaves its original relic and its chapter's weapon (unclaimed boss weapons are recovered at the gate); elites have a 12% chance of an extra weapon when the floor has room. See [Legendary Arsenal](docs/LEGENDARY_ARSENAL.md) for mechanics, checks, and limitations.
 - **Opening equipment collection:** twelve original fine-voxel weapons, armor pieces and relics in ordinary Chapter I–III drops, with authored stat profiles, mesh-derived portraits, and selected-item inspection. Movement and critical bonuses retain their fractional percentages; regeneration includes ember-per-second units. See the [art and loot plan](docs/STARTER_EQUIPMENT.md) and [equipment review](docs/STARTER_EQUIPMENT_REVIEW.md) for scope and measured evidence.
 - **A custom simulation foundation:** a 60 Hz fixed step, seeded random decisions, collision, A* ground navigation, typed state, and explicit chapter/death/victory transitions.
 - **Six articulated voxel character profiles:** the Ashwarden and five enemy roles each use one skinned surface with 19 joints, cached geometry, distinct anatomy, action-linked poses, and bounded death/collapse presentation. The seven keepers still share a base sculpture.
@@ -113,7 +121,7 @@ These systems establish and deepen the proving loop. The opening production mile
 | VI | **The Astral Bastion** — an observatory facing a false sky | The Starless Sentinel |
 | VII | **The Hollow Crown** — the promise beneath the throne | The Hollow King |
 
-The full story, combat principles, visual direction, and production scope are in the [game bible](docs/GAME_BIBLE.md).
+The full story, combat principles, visual direction, and production scope are in the [game bible](docs/GAME_BIBLE.md). Chapters IV–VII now have named, distinct keeper action sequences and recovery windows; the Hollow King has three health-gated phases. See the [late keeper design and review](docs/LATE_KEEPERS.md) for exact mechanics and verification boundaries.
 
 ## Saves and recovery
 
@@ -156,6 +164,9 @@ npm run test:pages
 # Interface hierarchy, keyboard navigation, and native desktop captures
 npm run test:ui
 
+# Isolated legendary flask native portrait, inspection and F-key review
+npm run test:flasks
+
 # Opening fire, smoke, dust, quality presets, and pause/reduced-motion behavior
 npm run test:atmosphere
 
@@ -190,7 +201,9 @@ On Linux environments that need browser system libraries, use `npx playwright in
 | `npm run test:visual` | Controlled annular/sector contact, frozen world rendering, and material correctness with native WebGL captures |
 | `npm run test:production` | Extended discovery, relic, options, chapter-rendering and completion review with earned fixtures |
 
-[GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatches. Feature pushes with an open PR produce one validation run. To validate a branch without a PR, use a manual run. Node.js 24 performs the clean-install type, simulation, and production-build checks once. Eight production-browser jobs consume that exact build and preserve their own evidence: baseline play, input, recovery, Pages paths, starter equipment, interface, atmosphere, and the full seven-chapter production review. A ninth browser job uses isolated development fixtures to inspect combat footprints, materials, and frozen rendering. Browser jobs use the official Playwright image matching the lockfile, with Chromium and its system dependencies already installed. Every job must pass the overall quality gate before deployment; a failed suite does not cancel the other suites' evidence collection.
+[Routine CI](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) runs on pull requests, main pushes, and manual dispatches. It installs locked dependencies, runs every TypeScript/simulation/build check, and runs a real project-path browser smoke with no screenshots (`npm run test:pages -- --quick`). The smoke checks play, movement, combat, saving, reloading, and Continue, plus asset loading and runtime errors. Build and routine browser jobs have five-minute limits; runner queues and publishing add time.
+
+[Full browser and visual review](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/full-review.yml) runs nightly at 08:17 UTC or on demand for a selected branch. It retains all 14 deep browser suites and their screenshots and requires all of them to pass its separate aggregate. Run it before major gameplay, UI, rendering, or save-format releases. Routine commits and publishing no longer wait for this long-running review.
 
 On a `main` push or a manual run on `main`, the workflow packages the verified `dist/` artifact and deploys it to GitHub Pages. A separate read-only job tests the returned live URL and preserves its evidence; it does not rebuild or republish the game. Pull requests and manual runs on other branches validate without publishing. Deployment uses the `github-pages` environment and scoped Pages permissions; no personal access token is required. The repository must have **Settings → Pages → Source: GitHub Actions** enabled (configured for this repository). To verify an already deployed site, run `PAGES_URL=https://dovvnloading.github.io/Endless-Dungeon/ npm run test:pages`. Functional headless-browser results are separate from actual GPU performance and human playtesting. See [CI reliability](docs/CI_RELIABILITY.md) for failure diagnosis and the browser execution contract.
 

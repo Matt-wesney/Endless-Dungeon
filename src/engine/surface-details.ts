@@ -1,4 +1,5 @@
 import type { Biome, Room, Vec2, WorldLayout } from '../game/types';
+import { pressureSites } from '../game/realm-pressure';
 
 /** Quiet, non-emissive ornament. These are presentation marks, not collision or pickups. */
 export type DetailSurface = 'darkStone' | 'ash' | 'metal' | 'gold' | 'bone' | 'wood';
@@ -13,6 +14,7 @@ type RealmCraft = { trim: DetailSurface; wear: DetailSurface; motif: readonly Mo
 export const SURFACE_DETAIL_LIMIT = 1400;
 export const SURFACE_DETAIL_Y = 0.022;
 export const SURFACE_DETAIL_HEIGHT = 0.008;
+export const PRESSURE_DETAIL_CLEARANCE = 0.35;
 
 // [material, local X, local Z, width, depth, yaw, tint].
 // Intentionally restrained silhouettes: none use the emissive hazard material.
@@ -99,6 +101,8 @@ export function planSurfaceDetails(layout: WorldLayout, biome: Biome): SurfaceDe
     { ...layout.exit, radius: 2.8 },
     ...layout.shrines.map(s => ({ ...s, radius: 1.65 })),
     ...layout.interactables.map(s => ({ ...s, radius: 1.5 })),
+    // Reserve the entire authored machinery warning ring plus a quiet margin.
+    ...pressureSites(layout.chapter).map(site => ({ ...site, radius: site.radius + PRESSURE_DETAIL_CLEARANCE })),
     // Generated pillar radii vary between .60 and .75. Reserve their full envelope
     // so an architectural inlay does not disappear when only the wear seed changes.
     ...layout.obstacles.map(o => ({ ...o, radius: Math.max(.75, o.radius) + .45 })),

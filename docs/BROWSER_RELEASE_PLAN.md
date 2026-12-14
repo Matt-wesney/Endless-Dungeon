@@ -16,7 +16,7 @@ Desktop keyboard and mouse with WebGL2 remain the supported input/runtime target
 
 ## Deployment contract
 
-The existing quality workflow installs the committed dependencies and builds once. Strict types, simulation tests, baseline browser smoke, input regressions, save/recovery review, and a strict project-path browser test all run before a Pages artifact is created.
+The routine quality workflow installs the committed dependencies and builds once. Strict types, all simulation tests, and the real project-path smoke (start, move, combat, pause, save, reload and Continue, without screenshots) run before a Pages artifact is created. The separate nightly/on-demand Full browser and visual review retains all 14 deep browser suites, including recovery, input, full campaign and native screenshot checks. Run the full review before major releases; its results do not block routine publishing. See [CI reliability](CI_RELIABILITY.md) for the two-lane policy.
 
 Only a push or manual workflow dispatch on `main` can upload the Pages artifact and enter the deployment job. The deploy job depends on validation, uses the `github-pages` environment, and receives only `pages: write` and `id-token: write`. PR validation has read-only repository permissions. The published artifact is the same `dist/` that was checked, including bundled fonts and third-party notices. The Vite relative base remains `./`.
 

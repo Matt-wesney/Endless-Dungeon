@@ -1,8 +1,8 @@
 name: Quality gates and GitHub Pages
 
 on:
-  # A PR already validates its merge result. Do not run a second copy of every
-  # software-rendered browser suite for the same feature-branch push.
+  # PRs validate their merge result. Main pushes publish the verified build.
+  # Expensive visual and campaign reviews run separately, nightly or on demand.
   push:
     branches: [main]
   pull_request:
@@ -20,7 +20,7 @@ jobs:
   build:
     name: Types, simulation, and production build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -52,59 +52,17 @@ jobs:
           retention-days: 14
 
   browser:
-    name: ${{ matrix.name }}
+    name: GitHub Pages project path
     needs: build
     runs-on: ubuntu-24.04
-    # Match package-lock.json. Browsers and system libraries are baked in;
-    # slow apt mirrors must not consume each suite's execution budget.
     container:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
       options: --init --ipc=host
     defaults:
       run:
         shell: bash
-    timeout-minutes: ${{ matrix.timeout }}
-    strategy:
-      # Preserve every suite's result and evidence when another suite fails.
-      fail-fast: false
-      matrix:
-        include:
-          - suite: baseline
-            name: Production browser smoke
-            command: npm run test:e2e -- --baseline-only
-            timeout: 20
-          - suite: input
-            name: Movement and pointer browser
-            command: npm run test:input
-            timeout: 15
-          - suite: release
-            name: Save transfer and graphics recovery
-            command: npm run test:release
-            timeout: 20
-          - suite: pages
-            name: GitHub Pages project path
-            command: npm run test:pages
-            timeout: 15
-          - suite: starter
-            name: Starter equipment browser
-            command: npm run test:e2e -- --starter-only
-            timeout: 20
-          - suite: ui
-            name: Interface and keyboard browser
-            command: npm run test:ui
-            timeout: 30
-          - suite: atmosphere
-            name: Opening atmosphere browser
-            command: npm run test:atmosphere
-            timeout: 20
-          - suite: visual
-            name: Combat footprints, materials, and paused rendering
-            command: npm run test:visual
-            timeout: 20
-          - suite: production
-            name: Seven-chapter production review
-            command: npm run test:production
-            timeout: 40
+    # Routine checks are bounded. Long captures belong to full-review.yml.
+    timeout-minutes: 5
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -125,21 +83,21 @@ jobs:
         with:
           name: endless-dungeon-browser-build
 
-      - name: Run the browser suite
-        run: ${{ matrix.command }}
+      - name: Check real play, save, reload, and continue without screenshots
+        run: npm run test:pages -- --quick
 
-      - name: Preserve browser evidence
+      - name: Preserve smoke diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: browser-${{ matrix.suite }}-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: artifacts/
+          name: browser-pages-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: artifacts/pages-report.json
           if-no-files-found: warn
           retention-days: 14
 
   validate:
-    # Retain a stable overall check for branch rules and make skipped/failed
-    # dependencies fail explicitly rather than appearing as a green gate.
+    # Keep the existing required check name. Both build and real browser smoke
+    # must pass; full-review.yml is a separate, non-blocking deep review.
     name: Types, simulation, build, and browser
     if: always()
     needs: [build, browser]
@@ -162,6 +120,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     outputs:
@@ -188,6 +147,28 @@ jobs:
           path: dist/
           retention-days: 7
 
+      # The upload can finish before GitHub's REST artifact index is updated.
+      # deploy-pages fails immediately when its initial listing misses the artifact.
+      - name: Wait for Pages artifact metadata
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT: github-pages-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            if timeout 5s gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+              | jq -se --arg name "$PAGES_ARTIFACT" '[.[].artifacts[] | select(.name == $name and .expired == false and .size_in_bytes > 0)] | length == 1' > /dev/null; then
+              echo "Pages artifact is visible: $PAGES_ARTIFACT"
+              exit 0
+            fi
+            echo "Waiting for Pages artifact metadata (attempt $attempt/12)"
+            if [ "$attempt" -lt 12 ]; then sleep 2; fi
+          done
+          echo "::error::Pages artifact $PAGES_ARTIFACT did not become visible in the workflow artifact listing."
+          exit 1
+
       - name: Deploy the verified artifact
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
@@ -204,7 +185,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -225,13 +206,13 @@ jobs:
       - name: Play, save, reload, and continue on the published site
         env:
           PAGES_URL: ${{ needs.deploy.outputs.page_url }}
-        run: npm run test:pages
+        run: npm run test:pages -- --quick
 
       - name: Preserve live site evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: live-site-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: artifacts/
+          path: artifacts/pages-report.json
           if-no-files-found: warn
           retention-days: 14

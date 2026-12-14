@@ -1,7 +1,13 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three';
-import type { StarterAssetId } from '../game/types';
+import type { LegendaryWeaponId, StarterAssetId } from '../game/types';
+import { legendaryWeaponDefinition } from '../game/legendary-weapons';
+import { legendarySurfaces, legendaryWeaponVolume } from './legendary-weapon-sculpt';
+
 import { starterDefinition } from '../game/starter-items';
 import { meshVoxels, VoxelVolume } from './voxel';
+import { getLegendaryPotion, type LegendaryPotionId } from '../game/legendary-potions';
+import { createPotionSculpt } from './potion-sculpt';
+export type EquipmentArtId = StarterAssetId | LegendaryPotionId | LegendaryWeaponId;
 
 interface Surface { color: number; roughness: number; metalness: number; emission?: number }
 // Material IDs follow the one-based VoxelVolume convention. Distinct polished edges,
@@ -321,8 +327,12 @@ const SCULPTS: Record<StarterAssetId, () => VoxelVolume> = {
 
 /** Geometry and portrait share the same source, face occlusion and material data.
  * Bake per-face material parameters to keep a sculpt to one color-pass draw. */
-export function createStarterGeometry(id: StarterAssetId): BufferGeometry {
-  const geometry = meshVoxels(SCULPTS[id]());
+export function createStarterGeometry(id: EquipmentArtId): BufferGeometry {
+  const potion = getLegendaryPotion(id);
+  const sculpt = potion ? createPotionSculpt(potion) : undefined;
+  const legendary = legendaryWeaponDefinition(id);
+  const surfaces: readonly Surface[] = sculpt?.surfaces ?? (legendary ? [...SURFACES.slice(0, 8), ...legendarySurfaces(legendary)] : SURFACES);
+  const geometry = meshVoxels(sculpt?.volume ?? (legendary ? legendaryWeaponVolume(legendary) : SCULPTS[id as StarterAssetId]()));
   const color = geometry.getAttribute('color');
   const indices = geometry.index!;
   const materialIds = new Uint8Array(color.count);
@@ -331,28 +341,35 @@ export function createStarterGeometry(id: StarterAssetId): BufferGeometry {
   }
   const colors = new Float32Array(color.count * 3);
   const params = new Float32Array(color.count * 3);
-  const palette = SURFACES.map(surface => new Color(surface.color));
+  const palette = surfaces.map(surface => new Color(surface.color));
+  const position = geometry.getAttribute('position');
   for (let i = 0; i < color.count; i++) {
     const material = materialIds[i];
-    const surface = SURFACES[material];
+    const surface = surfaces[material];
     const c = palette[material];
-    const ao = color.getX(i);
+    // Subtle kiln-glaze tonal variation, continuous in metres instead of cell noise.
+    const glaze = potion && material === 0 ? 0.78 + 0.22 * Math.max(0, Math.min(1, position.getY(i) / 0.6)) : 1;
+    const ao = color.getX(i) * glaze;
     colors.set([c.r * ao, c.g * ao, c.b * ao], i * 3);
     params.set([surface.roughness, surface.metalness, surface.emission ?? 0], i * 3);
   }
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
   geometry.setAttribute('surfaceParams', new Float32BufferAttribute(params, 3));
   geometry.clearGroups();
-  geometry.center();
+  // Retain the original grip-space center so held and floor meshes can share GPU geometry.
+  geometry.computeBoundingBox();
+  const center = geometry.boundingBox!.min.clone().add(geometry.boundingBox!.max).multiplyScalar(0.5);
+  geometry.translate(-center.x, -center.y, -center.z);
+  geometry.userData.gripOffset = center.toArray();
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
   geometry.userData.assetId = id;
   return geometry;
 }
 
-/** Shared GPU resources are bounded to twelve IDs for the renderer lifetime.
+/** Shared GPU resources are bounded to the authored equipment IDs for the renderer lifetime.
  * Individual drops never own or dispose these materials or meshes' geometry. */
 export class StarterAssetFactory {
-  private readonly geometries = new Map<StarterAssetId, BufferGeometry>();
+  private readonly geometries = new Map<EquipmentArtId, BufferGeometry>();
   private readonly surface = new MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: 1, metalness: 1 });
   private disposed = false;
 
@@ -368,7 +385,7 @@ export class StarterAssetFactory {
     this.surface.customProgramCacheKey = () => 'starter-voxel-surface-v1';
   }
 
-  create(id: StarterAssetId): Mesh<BufferGeometry, MeshStandardMaterial> {
+  create(id: EquipmentArtId): Mesh<BufferGeometry, MeshStandardMaterial> {
     if (this.disposed) throw new Error('Starter asset factory has been disposed.');
     let geometry = this.geometries.get(id);
     if (!geometry) { geometry = createStarterGeometry(id); this.geometries.set(id, geometry); }
@@ -376,11 +393,21 @@ export class StarterAssetFactory {
     mesh.name = 'starter-loot-' + id;
     mesh.userData.sharedStarterSurface = true;
     // Small relics get a modest presentation scale; combat/pickup collision is unchanged.
-    const scale = starterDefinition(id)?.slot === 'relic' ? 1.25 : 0.9;
+    const scale = getLegendaryPotion(id) ? 1.65 : starterDefinition(id)?.slot === 'relic' ? 1.25 : 0.9;
     mesh.scale.setScalar(scale);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = -geometry.boundingBox!.min.z * scale + 0.045;
     mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /** The same cached sculpture as loot, placed in the original weapon joint space. */
+  createHeldWeapon(id: LegendaryWeaponId): Mesh<BufferGeometry, MeshStandardMaterial> {
+    const mesh = this.create(id);
+    mesh.name = 'held-legendary-' + id;
+    mesh.rotation.set(0, 0, 0); mesh.scale.setScalar(1);
+    mesh.position.fromArray(mesh.geometry.userData.gripOffset);
+    mesh.castShadow = true;
     return mesh;
   }
 

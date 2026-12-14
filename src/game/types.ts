@@ -1,3 +1,5 @@
+import type { LegendaryPotionId } from './legendary-potions';
+
 /** The simulation contract. Coordinates are meters on the X/Z ground plane. */
 export interface Vec2 { x: number; z: number }
 export type Phase = 'menu' | 'playing' | 'paused' | 'dead' | 'chapter-complete' | 'victory';
@@ -11,6 +13,7 @@ export type StarterAssetId =
   | 'vigil-longsword' | 'navebreaker' | 'pilgrim-jack' | 'hearth-lantern'
   | 'sounding-sabre' | 'archive-lamellar' | 'diver-halfplate' | 'sounding-weight'
   | 'shift-falchion' | 'kilnward-cuirass' | 'shift-bell' | 'banked-coal';
+export type LegendaryWeaponId = 'bellrender' | 'drowned-fang' | 'furnaceheart' | 'marrows-due' | 'thornwake' | 'starless-verdict' | 'crownfall';
 export type RelicPowerId = 'nova-echo' | 'lance-chain' | 'ember-trail';
 
 export interface InputFrame {
@@ -52,7 +55,7 @@ export interface CacheInteractable extends InteractableBase {
 }
 export type WorldInteractable = MemoryInteractable | CacheInteractable;
 export interface MemoryDefinition { id: string; chapter: number; title: string; text: string }
-export interface RelicPower { id: RelicPowerId; name: string; description: string; skill: 'nova' | 'lance' | 'dodge' }
+export interface RelicPower { id: RelicPowerId | LegendaryPotionId; name: string; description: string; skill: 'nova' | 'lance' | 'dodge' | 'potion' }
 export interface DiscoveryProgress {
   currentRegionId: string; visitedRegionIds: string[]; memoryIds: string[]; cacheIds: string[];
 }
@@ -74,7 +77,7 @@ export interface ItemStats {
 export interface Item {
   id: string; name: string; slot: ItemSlot; rarity: Rarity;
   level: number; description: string; stats: ItemStats;
-  power?: RelicPowerId; locked?: boolean; assetId?: StarterAssetId;
+  power?: RelicPowerId | LegendaryPotionId; locked?: boolean; assetId?: StarterAssetId; legendaryWeaponId?: LegendaryWeaponId;
 }
 export interface Talent {
   id: string; name: string; branch: 'steel' | 'ember' | 'veil';
@@ -100,8 +103,14 @@ export interface Enemy extends Actor {
   kind: EnemyKind; name: string; elite: boolean; boss: boolean;
   damage: number; speed: number; cooldown: number; windup: number; stun: number;
   spawnX: number; spawnZ: number; phase: number; pattern: number;
+  /** Transient, authoritative name of the committed keeper action. */
+  intent?: string;
+  /** True during the stationary, preparation-free phase transition. */
+  keeperTransition?: boolean;
   mode: 'idle' | 'move' | 'windup' | 'attack' | 'stunned';
   encounterId?: string;
+  /** Transient recovery between strong legendary staggers. */
+  legendaryStaggerCooldown?: number;
 }
 export interface Projectile extends Vec2 {
   id: number; kind: 'ember' | 'bolt' | 'tide' | 'thorn' | 'star';
@@ -109,15 +118,19 @@ export interface Projectile extends Vec2 {
   hostile: boolean; sourceId: number; pierce: number; hitIds: number[]; color: number;
   bouncesRemaining?: number;
 }
-export type EffectKind = 'slash' | 'nova' | 'telegraph' | 'impact' | 'heal' | 'seal' | 'dodge' | 'shockwave' | 'hazard';
+export type EffectKind = 'slash' | 'nova' | 'telegraph' | 'impact' | 'heal' | 'seal' | 'dodge' | 'shockwave' | 'hazard' | 'potion-ward';
 export interface AreaEffect extends Vec2 {
   id: number; kind: EffectKind; radius: number; innerRadius: number;
   angle: number; arc: number; duration: number; remaining: number; delay: number;
   hostile: boolean; damage: number; color: number; sourceId: number;
   pulse: number; interval: number; triggered: boolean;
+  /** Authored ground machinery has no living enemy source to interrupt. */
+  environmental?: 'archive-pressure' | 'furnace-pressure';
 }
 export interface LootDrop extends Vec2 {
   id: number; kind: 'item' | 'gold' | 'flask'; item?: Item; amount: number;
+  /** A keeper's unique arsenal reward is recovered at the gate if still on the floor. */
+  bossWeapon?: true;
 }
 export interface Objective { seals: number; totalSeals: number; bossAwake: boolean; bossDefeated: boolean }
 export interface RunStats {
@@ -131,8 +144,12 @@ export interface GameState {
   checkpoint: Vec2; journal: string[];
   discovery: DiscoveryProgress;
 }
-export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save' | 'region' | 'memory' | 'cache' | 'relic';
+export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save' | 'region' | 'memory' | 'cache' | 'relic' | 'weapon';
+export interface FlaskResult {
+  healed: number; ember: number; ward: number; recovered: number; targets: number;
+}
 export interface GameEvent {
   type: GameEventType; x?: number; z?: number; amount?: number; text?: string;
-  color?: string; critical?: boolean; kind?: string;
+  flaskResult?: FlaskResult; itemPower?: Item['power'];
+  color?: string; critical?: boolean; kind?: string; angle?: number; weaponId?: LegendaryWeaponId;
 }

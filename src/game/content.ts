@@ -1,4 +1,5 @@
 import type { Chapter, Item, MemoryDefinition, RelicPower, Skill, Talent } from './types';
+import { LEGENDARY_POTIONS } from './legendary-potions';
 
 export const CHAPTERS: readonly Chapter[] = [
   {
@@ -13,7 +14,7 @@ export const CHAPTERS: readonly Chapter[] = [
     id: 1, numeral: 'II', title: 'The Drowned Archive', subtitle: 'Where memory goes to drown', biome: 'tide',
     bossName: 'Archivist of Tides', bossTitle: 'Keeper of the Erased', accent: '#6fc9c7',
     description: 'Bronze shelves rise from black water. Their books are still breathing.',
-    intro: 'The records say the circuit was built only once. The water carries the ashes of six earlier cities. Follow the dry causeways. Do not trust still water.',
+    intro: 'The records say the circuit was built only once. The water carries the ashes of six earlier cities. Follow the dry causeways. Bronze drains hiss before they burst; leave the marked circle.',
     revelation: 'The second seal holds the names of every failed attempt. Vesper did not forget. Its king ordered the memories drowned.',
     palette: { stone: 0x48696d, secondary: 0x203f48, fog: 0x091d25, light: 0x9cdddf, emissive: 0x65e5dd },
   },
@@ -21,7 +22,7 @@ export const CHAPTERS: readonly Chapter[] = [
     id: 2, numeral: 'III', title: 'The Cinderworks', subtitle: 'The price of eternal fire', biome: 'ember',
     bossName: 'Furnace Saint', bossTitle: 'The Unresting Heart', accent: '#ec8c51',
     description: 'Iron galleries cross furnaces fed by something older than coal.',
-    intro: 'A worker scratched a prayer into the gantry: let my hands grow cold. The furnace has kept them warm for centuries. Watch the vents. Strike between the breaths.',
+    intro: 'A worker scratched a prayer into the gantry: let my hands grow cold. The furnace has kept them warm for centuries. Watch the iron grates. A bright ring warns of a furnace breath; strike in the quiet.',
     revelation: 'The third seal is warm with the hands that made it. The city called their sentence a blessing. The furnaces called it fuel.',
     palette: { stone: 0x61524b, secondary: 0x302727, fog: 0x25130f, light: 0xffc1a0, emissive: 0xff6a28 },
   },
@@ -60,8 +61,8 @@ export const CHAPTERS: readonly Chapter[] = [
 ];
 
 export const SKILLS: readonly Skill[] = [
-  { id: 'attack', name: 'Cleave', key: 'LMB', description: 'Sweep a broad arc in front of you. Generates a little ember on contact.', cooldown: 0.48, cost: 0 },
-  { id: 'lance', name: 'Ember Lance', key: 'RMB', description: 'Launch a piercing lance of furnace fire. Hits up to three enemies.', cooldown: 1.05, cost: 15 },
+  { id: 'attack', name: 'Cleave', key: 'LMB / Z', description: 'Sweep a broad arc in front of you. Generates a little ember on contact.', cooldown: 0.48, cost: 0 },
+  { id: 'lance', name: 'Ember Lance', key: 'RMB / X', description: 'Launch a piercing lance of furnace fire. Hits up to three enemies.', cooldown: 1.05, cost: 15 },
   { id: 'nova', name: 'Cinder Nova', key: 'Q', description: 'Release an expanding blast, damaging and staggering nearby enemies.', cooldown: 6.8, cost: 28 },
   { id: 'dodge', name: 'Ashstep', key: 'SPACE', description: 'Dodge in your movement direction. Briefly evade incoming damage.', cooldown: 1.55, cost: 0 },
   { id: 'potion', name: 'Restorative Flask', key: 'F', description: 'Restore 60% of maximum health. Replenish at bound ward-seals.', cooldown: 3, cost: 0 },
@@ -91,14 +92,17 @@ export const SAVE_VERSION = 2;
 export const MAX_GROUND_ITEMS = 96;
 export const MAX_GROUND_GOLD = 64;
 export const MAX_GROUND_FLASKS = 12;
-// One reserved item slot guarantees that the chapter boss can always leave its unique reward.
-export const MAX_LOOT_DROPS = MAX_GROUND_ITEMS + 1 + MAX_GROUND_GOLD + MAX_GROUND_FLASKS;
+// Two reserved item slots guarantee both unique boss rewards, even on a full floor.
+export const BOSS_REWARD_SLOTS = 2;
+export const MAX_LOOT_DROPS = MAX_GROUND_ITEMS + BOSS_REWARD_SLOTS + MAX_GROUND_GOLD + MAX_GROUND_FLASKS;
 
 export const RELIC_POWERS: readonly RelicPower[] = [
   { id: 'nova-echo', name: 'Echo of the First Flame', skill: 'nova', description: 'Cinder Nova echoes at its original position after 0.7 seconds, dealing 50% of its damage in 80% of its radius. The echo costs no ember.' },
   { id: 'lance-chain', name: 'The Bell’s Second Voice', skill: 'lance', description: 'Ember Lance can pierce four enemies. Its first impact redirects it once toward an unhit enemy within 6 meters; damage after the ricochet is reduced by 25%.' },
   { id: 'ember-trail', name: 'Footsteps of the Furnace', skill: 'dodge', description: 'Ashstep leaves up to six short-lived ember patches along your path. Each burns enemies for 20% weapon damage every 0.5 seconds for 1.6 seconds.' },
 ];
+
+export const ITEM_POWERS: readonly RelicPower[] = [...RELIC_POWERS, ...LEGENDARY_POTIONS];
 
 export const MEMORIES: readonly MemoryDefinition[] = [
   { id: 'c1-memory-hearth', chapter: 0, title: 'The Last Hearth', text: 'Keeper Mara left a cup beside the cold brazier. “If the bells answer, do not follow their sound. Follow the names we kept.” Beneath the cup: three wards, drawn in ash, and one name crossed out—Veyr.' },

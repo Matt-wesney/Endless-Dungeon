@@ -70,7 +70,7 @@ try {
     await page.getByRole('button', { name: 'How to play', exact: true }).click();
     await page.getByRole('heading', { name: 'How to play', exact: true }).waitFor();
     assert.deepEqual(await page.locator('.ed-guide-controls .ed-control > kbd').allTextContents(), [
-      'WASD / ↑↓←→', 'LMB', 'SHIFT + LMB', 'RMB', 'Q', 'SPACE', 'F', 'E',
+      'WASD / ↑↓←→', 'LMB', 'SHIFT + LMB', 'RMB', 'Z / X', 'R / C', 'Q', 'SPACE', 'F', 'E',
       'I / T / J', '↑↓ / HOME / END', 'ESC',
     ], 'the guide must document every gameplay, panel, and pack-navigation control');
     assert.equal(await page.locator('[data-node="menu"]').evaluate(node => node.inert), true);

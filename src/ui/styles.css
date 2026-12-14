@@ -194,6 +194,8 @@ kbd { font: 600 11px var(--ed-sans); }
 .ed-skill-cooldown { position: absolute; inset: 0; transform: scaleY(0); transform-origin: bottom; background: #050b0cd9; }
 .ed-skill-seconds { position: absolute; z-index: 2; inset: 7px 0 auto; font: 400 24px var(--ed-serif); color: #f3dfb5; text-shadow: 0 1px 4px #000; }
 .ed-skill-unavailable .ed-skill-icon { opacity: .35; }
+.ed-skill-legendary { outline: 1px solid #ed995b; outline-offset: -2px; }
+.ed-skill-tooltip > .ed-skill-power { color: #f1c58c; border-top: 1px solid #ad895a66; padding-top: 8px; }
 .ed-flask-count { position: absolute; top: 4px; right: 5px; font-size: 11px; font-weight: 600; color: #f1ddac; }
 .ed-skill-tooltip { display: none; position: absolute; bottom: calc(100% + 14px); left: 50%; transform: translateX(-50%); width: 235px; text-align: left; padding: 16px; background: #19231ff5; border-top: 2px solid #ad895a; color: #d1d9c4; box-shadow: 0 8px 25px #0007; pointer-events: none; }
 .ed-skill-slot:hover .ed-skill-tooltip, .ed-skill-slot:focus-visible .ed-skill-tooltip { display: grid; gap: 8px; }
@@ -788,3 +790,26 @@ kbd { font: 600 11px var(--ed-sans); }
   .ed-menu-location, .ed-menu-engraving { display: none; }
   .ed-menu-footer { position: relative; bottom: auto; margin: 0 7% 22px; left: auto; right: auto; }
 }
+
+/* Legendary vessels inherit the folio's existing contrast and focus affordances. */
+.ed-legendary-flask { border-color: #d4a568; box-shadow: inset 0 0 0 1px #c4934a55; }
+.ed-legendary-flask .ed-skill-name { color: #f4d7a2; font-weight: 700; }
+.ed-legendary-flask .ed-skill-tooltip { width: min(272px, 80vw); border-top-color: #d4a568; }
+.ed-flask-ward { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 3px 9px; background: #18231fed; border: 1px solid #d4bc86; color: #f5e7c6; font-size: 11px; white-space: nowrap; pointer-events: none; }
+.ed-flask-ward[hidden] { display: none; }
+.ed-flask-power { margin: 0 0 15px; }
+.ed-flask-power ul { margin: 8px 0; padding-left: 17px; color: #3b4837; font-size: 12px; line-height: 1.55; }
+.ed-flask-power li + li { margin-top: 4px; }
+.ed-flask-power p { border-top: 1px solid #ae997963; padding-top: 7px; }
+
+/* Keep the flask's state separate from hue and from its passive item bonuses. */
+.ed-flask-critical .ed-skill-name::after { content: ' ✦'; }
+.ed-flask-result { position: absolute; bottom: calc(100% + 32px); left: 50%; transform: translateX(-50%); max-width: 460px; width: max-content; padding: 5px 10px; background: #18231ff0; border: 1px solid #aa9366; color: #f4e7c7; text-align: center; font-size: 12px; line-height: 1.45; pointer-events: none; }
+.ed-flask-result[hidden] { display: none; }
+.ed-skill-slot:hover, .ed-skill-slot:focus-visible { z-index: 3; }
+.ed-skill-tooltip { z-index: 4; }
+.ed-flask-preview { color: #efdfac !important; font-size: 11px !important; letter-spacing: 0; }
+.ed-flask-baseline { margin-top: 7px !important; }
+.ed-item-actions > .ed-equip-blocked { grid-column: 1 / -1; margin: 0; padding: 5px 8px; border-left: 2px solid #a66a42; color: #7b4a2e; font-size: 11px; line-height: 1.4; }
+.ed-filters .ed-filter { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1000px) { .ed-flask-result { max-width: 310px; } .ed-filters .ed-filter { font-size: 10px; } }
