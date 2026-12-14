@@ -120,6 +120,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     outputs:
@@ -145,6 +146,28 @@ jobs:
           name: github-pages-${{ github.run_attempt }}
           path: dist/
           retention-days: 7
+
+      # The upload can finish before GitHub's REST artifact index is updated.
+      # deploy-pages fails immediately when its initial listing misses the artifact.
+      - name: Wait for Pages artifact metadata
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT: github-pages-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            if timeout 5s gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+              | jq -se --arg name "$PAGES_ARTIFACT" '[.[].artifacts[] | select(.name == $name and .expired == false and .size_in_bytes > 0)] | length == 1' > /dev/null; then
+              echo "Pages artifact is visible: $PAGES_ARTIFACT"
+              exit 0
+            fi
+            echo "Waiting for Pages artifact metadata (attempt $attempt/12)"
+            if [ "$attempt" -lt 12 ]; then sleep 2; fi
+          done
+          echo "::error::Pages artifact $PAGES_ARTIFACT did not become visible in the workflow artifact listing."
+          exit 1
 
       - name: Deploy the verified artifact
         id: deployment
